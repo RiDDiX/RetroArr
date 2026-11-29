@@ -1,3 +1,8 @@
+## v1.0.241 (2026-11-29)
+
+### Changes
+- Make manual release search categories configurable (#17) (c5ff19f)
+
 ## v1.0.240 (2026-11-22)
 
 ### Changes
