@@ -39,6 +39,7 @@ namespace RetroArr.Core.Configuration
         private readonly string _cacheConfigFile;
         private readonly string _proxyConfigFile;
         private readonly string _monitorConfigFile;
+        private readonly string _searchCategoriesConfigFile;
         private readonly SecretProtector? _secretProtector;
 
         public ConfigurationService(string contentRoot) : this(contentRoot, (SecretProtector?)null) { }
@@ -85,6 +86,7 @@ namespace RetroArr.Core.Configuration
             _cacheConfigFile = Path.Combine(_configDirectory, "cache.json");
             _proxyConfigFile = Path.Combine(_configDirectory, "proxy.json");
             _monitorConfigFile = Path.Combine(_configDirectory, "monitor.json");
+            _searchCategoriesConfigFile = Path.Combine(_configDirectory, "searchcategories.json");
 
             try
             {
@@ -711,6 +713,29 @@ namespace RetroArr.Core.Configuration
                 _logger.Info($"[Configuration] Cache settings saved. Enabled: {settings.Enabled}");
             }
             catch (Exception ex) { _logger.Error($"Error saving cache settings: {ex.Message}"); }
+        }
+
+        public SearchCategorySettings LoadSearchCategorySettings()
+        {
+            if (File.Exists(_searchCategoriesConfigFile))
+            {
+                try
+                {
+                    var json = File.ReadAllText(_searchCategoriesConfigFile);
+                    return JsonSerializer.Deserialize<SearchCategorySettings>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new SearchCategorySettings();
+                }
+                catch (Exception ex) { _logger.Error($"Error loading search category settings: {ex.Message}"); }
+            }
+            return new SearchCategorySettings();
+        }
+
+        // No catch: a failed write must reach the caller so the UI can roll back
+        public void SaveSearchCategorySettings(SearchCategorySettings settings)
+        {
+            if (settings.Mode != "custom" && settings.Mode != "off") settings.Mode = "default";
+            settings.Categories = (settings.Categories ?? new List<int>()).Where(id => id > 0).Distinct().Take(50).ToList();
+            AtomicFile.WriteAllText(_searchCategoriesConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
+            _logger.Info($"[Configuration] Search category settings saved. Mode: {settings.Mode}, Categories: {string.Join(",", settings.Categories)}");
         }
 
         public ProxySettings LoadProxySettings()

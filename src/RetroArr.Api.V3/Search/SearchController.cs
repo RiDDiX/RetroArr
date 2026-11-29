@@ -9,6 +9,7 @@ using RetroArr.Core.Jackett;
 using RetroArr.Core.Configuration;
 using RetroArr.Core.Indexers;
 using RetroArr.Core.Games;
+using RetroArr.Core.Search;
 using System.Diagnostics.CodeAnalysis;
 
 namespace RetroArr.Api.V3.Search
@@ -33,7 +34,7 @@ namespace RetroArr.Api.V3.Search
         }
 
         [HttpGet]
-        public async Task<IActionResult> Search([FromQuery] string query, [FromQuery] string? categories = null)
+        public async Task<IActionResult> Search([FromQuery] string query, [FromQuery] string? categories = null, [FromQuery] int? platformId = null)
         {
             if (string.IsNullOrWhiteSpace(query))
             {
@@ -79,15 +80,11 @@ namespace RetroArr.Api.V3.Search
             var sharedClient = _httpClientFactory.CreateClient("");
             sharedClient.Timeout = TimeSpan.FromSeconds(60);  
             
-            int[]? categoryIds = null;
-            if (!string.IsNullOrEmpty(categories))
-            {
-                categoryIds = categories.Split(',')
-                                       .Select(c => int.TryParse(c, out var id) ? id : (int?)null)
-                                       .Where(id => id.HasValue)
-                                       .Select(id => id!.Value)
-                                       .ToArray();
-            }
+            // An explicit list (debug console) wins over the configured categories
+            var categoryIds = SearchCategories.Parse(categories) is { Length: > 0 } explicitIds
+                ? explicitIds
+                : SearchCategories.Resolve(_configurationService.LoadSearchCategorySettings(),
+                    platformId.HasValue && PlatformDefinitions.PlatformDictionary.TryGetValue(platformId.Value, out var platform) ? platform : null);
 
             // 1. Search Prowlarr
             if (prowlarrSettings.IsConfigured && prowlarrSettings.Enabled)
@@ -111,25 +108,7 @@ namespace RetroArr.Api.V3.Search
                 tasks.Add(("Jackett", jackettClient.SearchAsync(query, categoryIds).ContinueWith(t =>
                 {
                     if (t.IsFaulted) throw t.Exception!.InnerException ?? t.Exception;
-                    return t.Result.Select(j => new SearchResult
-                    {
-                        Title = j.Title,
-                        Guid = j.Guid,
-                        Size = j.Size,
-                        IndexerName = j.Tracker,
-                        Seeders = j.Seeders,
-                        Leechers = j.Leechers,
-                        PeersFromIndexer = j.Peers,
-                        PublishDate = j.PublishDate,
-                        DownloadUrl = j.DownloadUrl,
-                        MagnetUrl = j.MagnetUri,
-                        InfoUrl = j.Guid,
-                        Protocol = j.Protocol,
-                        Provider = "Jackett",
-                        Categories = (j.Category ?? new List<int>())
-                            .Select(id => new ProwlarrCategory { Id = id, Name = id.ToString(System.Globalization.CultureInfo.InvariantCulture) })
-                            .ToList()
-                    }).ToList();
+                    return JackettClient.ToSearchResults(t.Result);
                 })));
             }
 
@@ -257,9 +236,9 @@ namespace RetroArr.Api.V3.Search
 
                 // Build search URL
                 var categoryQuery = "";
-                if (!string.IsNullOrEmpty(categories))
+                var cats = SearchCategories.Parse(categories);
+                if (cats.Length > 0)
                 {
-                    var cats = categories.Split(',').Select(c => c.Trim());
                     categoryQuery = "&" + string.Join("&", cats.Select(c => $"categories={c}"));
                 }
 

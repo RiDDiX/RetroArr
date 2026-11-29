@@ -14,6 +14,27 @@ interface HydraConfiguration {
   enabled: boolean;
 }
 
+// Newznab game categories, ids and names as PlatformDetector maps them
+const NEWZNAB_CATEGORIES: { id: number; name: string }[] = [
+  { id: 1000, name: 'Console' },
+  { id: 1010, name: 'Nintendo DS' },
+  { id: 1020, name: 'PSP' },
+  { id: 1030, name: 'Wii' },
+  { id: 1040, name: 'Xbox' },
+  { id: 1050, name: 'Xbox 360' },
+  { id: 1060, name: 'WiiWare' },
+  { id: 1070, name: 'Xbox 360 DLC' },
+  { id: 1080, name: 'PlayStation 3' },
+  { id: 1110, name: 'Nintendo 3DS' },
+  { id: 1120, name: 'PS Vita' },
+  { id: 1130, name: 'Wii U' },
+  { id: 1140, name: 'Xbox One' },
+  { id: 1180, name: 'PlayStation 4' },
+  { id: 4000, name: 'PC' },
+  { id: 4010, name: 'PC 0day' },
+  { id: 4050, name: 'PC Games' },
+];
+
 interface IndexersTabProps {
   language: string;
   t: (key: string) => string;
@@ -42,10 +63,45 @@ const IndexersTab: React.FC<IndexersTabProps> = ({ t }) => {
   const [editingHydraSource, setEditingHydraSource] = useState<HydraConfiguration | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState<{ id: number; name: string } | null>(null);
 
+  // Newznab category filter of the manual release search
+  const [categoryMode, setCategoryMode] = useState('default');
+  const [customCategories, setCustomCategories] = useState<number[]>([]);
+  // stays false after a failed load so a change cannot overwrite the saved setting
+  const [categoriesLoaded, setCategoriesLoaded] = useState(false);
+
   useEffect(() => {
     loadSettings();
     loadHydraSources();
+    loadSearchCategories();
   }, []);
+
+  const loadSearchCategories = async () => {
+    try {
+      const response = await apiClient.get('/settings/searchcategories');
+      setCategoryMode(response.data.mode || 'default');
+      setCustomCategories(Array.isArray(response.data.categories) ? response.data.categories : []);
+      setCategoriesLoaded(true);
+    } catch (error) {
+      console.error('Error loading search categories:', error);
+    }
+  };
+
+  const saveSearchCategories = async (mode: string, categories: number[]) => {
+    const prevMode = categoryMode;
+    const prevCategories = customCategories;
+    setCategoryMode(mode);
+    setCustomCategories(categories);
+    try {
+      await apiClient.post('/settings/searchcategories', { mode, categories });
+    } catch (error: unknown) {
+      setCategoryMode(prevMode);
+      setCustomCategories(prevCategories);
+      alert(`${t('error')} ${t('searchCategories')}: ${getErrorMessage(error)}`);
+    }
+  };
+
+  const toggleCategory = (id: number, checked: boolean) =>
+    saveSearchCategories('custom', checked ? [...customCategories, id] : customCategories.filter(c => c !== id));
 
   const loadSettings = async () => {
     try {
@@ -238,6 +294,27 @@ const IndexersTab: React.FC<IndexersTabProps> = ({ t }) => {
         <button className="btn-secondary" onClick={() => { setEditingHydraSource(null); setShowHydraModal(true); }} style={{ marginTop: '15px' }}>
           <FontAwesomeIcon icon={faPlus} /> Add JSON Source
         </button>
+
+        <div className="form-group" style={{ marginTop: '20px', borderTop: '1px solid #444', paddingTop: '15px' }}>
+          <h4>{t('searchCategories')}</h4>
+          <label htmlFor="search-category-mode">{t('searchCategoriesMode')}</label>
+          <select id="search-category-mode" className="form-control" value={categoryMode} disabled={!categoriesLoaded} onChange={(e) => saveSearchCategories(e.target.value, customCategories)}>
+            <option value="default">{t('searchCategoriesDefault')}</option>
+            <option value="custom">{t('searchCategoriesCustom')}</option>
+            <option value="off">{t('disabled')}</option>
+          </select>
+          <small className="form-hint">{t('searchCategoriesHint')}</small>
+          {categoryMode === 'custom' && (
+            <fieldset className="checkbox-group" style={{ border: 'none', padding: 0, marginTop: '10px' }}>
+              <legend>{t('searchCategoriesPick')}</legend>
+              {NEWZNAB_CATEGORIES.map(c => (
+                <label key={c.id} style={{ display: 'block' }}>
+                  <input type="checkbox" checked={customCategories.includes(c.id)} disabled={!categoriesLoaded} onChange={(e) => toggleCategory(c.id, e.target.checked)} /> {c.id} {c.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </div>
       </div>
 
       <HydraSourceModal

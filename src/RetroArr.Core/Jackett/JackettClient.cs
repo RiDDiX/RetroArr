@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
 using System.Diagnostics.CodeAnalysis;
+using RetroArr.Core.Prowlarr;
 
 namespace RetroArr.Core.Jackett
 {
@@ -47,8 +48,8 @@ namespace RetroArr.Core.Jackett
             
             if (categories != null && categories.Length > 0)
             {
-                // Jackett accepts comma separated categories
-                queryParams["Category"] = string.Join(",", categories);
+                // Jackett reads only the Category[] key and splits its value on commas
+                queryParams["Category[]"] = string.Join(",", categories);
             }
 
             uriBuilder.Query = queryParams.ToString();
@@ -69,6 +70,30 @@ namespace RetroArr.Core.Jackett
                 _logger.Error($"Jackett Search Error: {ex.Message}");
                 throw new Exception($"Jackett search failed: {ex.Message}", ex);
             }
+        }
+
+        public static List<SearchResult> ToSearchResults(IEnumerable<JackettResult>? results)
+        {
+            if (results == null) return new List<SearchResult>();
+            return results.Select(j => new SearchResult
+            {
+                Title = j.Title,
+                Guid = j.Guid,
+                Size = j.Size,
+                IndexerName = j.Tracker,
+                Seeders = j.Seeders,
+                Leechers = j.Leechers,
+                PeersFromIndexer = j.Peers,
+                PublishDate = j.PublishDate,
+                DownloadUrl = j.DownloadUrl,
+                MagnetUrl = j.MagnetUri,
+                InfoUrl = j.Guid,
+                Protocol = j.Protocol,
+                Provider = "Jackett",
+                Categories = (j.Category ?? new List<int>())
+                    .Select(id => new ProwlarrCategory { Id = id, Name = id.ToString(System.Globalization.CultureInfo.InvariantCulture) })
+                    .ToList()
+            }).ToList();
         }
 
         public async Task<bool> TestConnectionAsync()

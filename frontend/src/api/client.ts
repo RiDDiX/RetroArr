@@ -267,19 +267,6 @@ export interface DownloadClient {
   localPathMapping?: string;
 }
 
-export interface SearchResult {
-  title: string;
-  size: number;
-  indexer: string;
-  downloadUrl: string;
-  magnetUrl?: string;
-  infoUrl?: string;
-  categories: number[];
-  seeders?: number;
-  leechers?: number;
-  protocol: string;
-}
-
 export interface ScanStatus {
   isScanning: boolean;
   lastGameFound?: string;
@@ -646,7 +633,6 @@ export const mediaApi = {
 
 // -- Search --
 export const searchApi = {
-  search: (query: string, categories?: string) => apiClient.get<SearchResult[]>('/search', { params: { query, categories } }),
   getPlatforms: () => apiClient.get('/search/platforms'),
   testConnection: (type: string, settings: unknown) => apiClient.post('/search/test', { type, ...settings as Record<string, unknown> }),
 };

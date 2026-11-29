@@ -42,7 +42,7 @@ const DebugConsole: React.FC<DebugConsoleProps> = () => {
   // API Testing States
   const [activeTestTab, setActiveTestTab] = useState<'logs' | 'prowlarr' | 'gog' | 'indexers'>('logs');
   const [testQuery, setTestQuery] = useState('Mario Kart');
-  const [testCategories, setTestCategories] = useState('1000,1030');
+  const [testCategories, setTestCategories] = useState('');
   const [testGogId, setTestGogId] = useState('');
   const [testResults, setTestResults] = useState<ApiTestResult | null>(null);
   const [isTesting, setIsTesting] = useState(false);
@@ -60,7 +60,7 @@ const DebugConsole: React.FC<DebugConsoleProps> = () => {
       const duration = Date.now() - startTime;
       setTestResults({
         success: true,
-        message: `Found ${response.data?.length || 0} results in ${duration}ms`,
+        message: `Found ${response.data?.results?.length || 0} results in ${duration}ms`,
         data: response.data,
         duration
       });
@@ -388,7 +388,7 @@ const DebugConsole: React.FC<DebugConsoleProps> = () => {
             />
             <input
               type="text"
-              placeholder="Categories (e.g., 1000,1030)"
+              placeholder="Categories (e.g., 1000,4000)"
               value={testCategories}
               onChange={(e) => setTestCategories(e.target.value)}
               style={{

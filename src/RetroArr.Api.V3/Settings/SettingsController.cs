@@ -129,6 +129,19 @@ namespace RetroArr.Api.V3.Settings
             });
         }
 
+        [HttpGet("searchcategories")]
+        public ActionResult GetSearchCategorySettings()
+        {
+            return Ok(_configService.LoadSearchCategorySettings());
+        }
+
+        [HttpPost("searchcategories")]
+        public IActionResult SaveSearchCategorySettings([FromBody] SearchCategorySettings request)
+        {
+            _configService.SaveSearchCategorySettings(request);
+            return Ok(new { success = true });
+        }
+
         [HttpPost("/api/v3/metadata/igdb")]
         public IActionResult SaveIgdbSettings([FromBody] IgdbSettings request)
         {

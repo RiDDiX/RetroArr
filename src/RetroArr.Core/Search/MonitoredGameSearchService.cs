@@ -364,26 +364,7 @@ namespace RetroArr.Core.Search
                 tasks.Add(("Jackett", jClient.SearchAsync(query, categories: null, ct: deadline.Token).ContinueWith(t =>
                 {
                     if (t.IsFaulted) throw t.Exception!.InnerException ?? t.Exception;
-                    if (t.Result == null) return new List<SearchResult>();
-                    return t.Result.Select(j => new SearchResult
-                    {
-                        Title = j.Title,
-                        Guid = j.Guid,
-                        Size = j.Size,
-                        IndexerName = j.Tracker,
-                        Seeders = j.Seeders,
-                        Leechers = j.Leechers,
-                        PeersFromIndexer = j.Peers,
-                        PublishDate = j.PublishDate,
-                        DownloadUrl = j.DownloadUrl,
-                        MagnetUrl = j.MagnetUri,
-                        InfoUrl = j.Guid,
-                        Protocol = j.Protocol,
-                        Provider = "Jackett",
-                        Categories = (j.Category ?? new List<int>())
-                            .Select(id => new ProwlarrCategory { Id = id, Name = id.ToString(System.Globalization.CultureInfo.InvariantCulture) })
-                            .ToList()
-                    }).ToList();
+                    return JackettClient.ToSearchResults(t.Result);
                 }, ct, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default)));
             }
 
