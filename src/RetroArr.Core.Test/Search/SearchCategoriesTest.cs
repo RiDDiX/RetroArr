@@ -21,6 +21,12 @@ namespace RetroArr.Core.Test.Search
             Assert.That(SearchCategories.Resolve(Mode("off"), ById(PlatformDefinitions.PcPlatformId)), Is.Null);
         }
 
+        [Test]
+        public void Off_Psp_SendsNoFilter()
+        {
+            Assert.That(SearchCategories.Resolve(Mode("off"), ByName("PlayStation Portable")), Is.Null);
+        }
+
         [TestCase("PC (Windows)")]
         [TestCase("Super Nintendo (SNES)")]
         [TestCase("PC Engine / TurboGrafx-16")]
@@ -61,12 +67,33 @@ namespace RetroArr.Core.Test.Search
             Assert.That(cats, Does.Not.Contain(1030).And.Not.Contain(1080));
         }
 
+        // PSP used to send no filter and got 0 results from Prowlarr
+        [Test]
+        public void Default_Psp_UsesConsoleParent()
+        {
+            Assert.That(SearchCategories.Resolve(new SearchCategorySettings(), ByName("PlayStation Portable")), Is.EqualTo(new[] { 1000 }));
+        }
+
+        [TestCase("Nintendo DS")]
+        [TestCase("Nintendo Wii")]
+        [TestCase("Xbox")]
+        [TestCase("Xbox 360")]
+        [TestCase("PlayStation 3")]
+        [TestCase("Nintendo 3DS")]
+        [TestCase("PlayStation Vita")]
+        [TestCase("Nintendo Wii U")]
+        public void Default_NewznabConsoleSubcategory_UsesConsoleParentOnly(string platform)
+        {
+            Assert.That(SearchCategories.Resolve(new SearchCategorySettings(), ByName(platform)), Is.EqualTo(new[] { 1000 }));
+        }
+
         [TestCase("PC Engine / TurboGrafx-16")]
         [TestCase("PC-FX")]
         [TestCase("NEC PC-8800")]
         [TestCase("NEC PC-9800")]
         [TestCase("Amstrad CPC")]
         [TestCase("Super Nintendo (SNES)")]
+        [TestCase("PlayStation 2")]
         public void Default_OtherPlatform_SendsNoFilter(string platform)
         {
             Assert.That(SearchCategories.Resolve(new SearchCategorySettings(), ByName(platform)), Is.Null);

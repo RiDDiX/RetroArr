@@ -19,7 +19,9 @@ namespace RetroArr.Core.Search
         private static readonly HashSet<PlatformType> ConsoleTypes = new()
         {
             PlatformType.Switch, PlatformType.Switch2, PlatformType.PlayStation4, PlatformType.PlayStation5,
-            PlatformType.XboxOne, PlatformType.XboxSeriesX
+            PlatformType.XboxOne, PlatformType.XboxSeriesX,
+            PlatformType.NintendoDS, PlatformType.PSP, PlatformType.Wii, PlatformType.Xbox, PlatformType.Xbox360,
+            PlatformType.PlayStation3, PlatformType.Nintendo3DS, PlatformType.PSVita, PlatformType.WiiU
         };
 
         public static int[]? Resolve(SearchCategorySettings settings, Platform? platform)
