@@ -1,3 +1,8 @@
+## v1.0.242 (2026-11-29)
+
+### Changes
+- fix: send Console category 1000 for legacy platforms in search (#18) (4c4546b)
+
 ## v1.0.241 (2026-11-29)
 
 ### Changes
