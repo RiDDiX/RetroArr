@@ -1,3 +1,8 @@
+## v1.0.243 (2026-12-01)
+
+### Changes
+- fix: Missing filter lists all games without disk files (#19) (ae217fa)
+
 ## v1.0.242 (2026-11-29)
 
 ### Changes
