@@ -157,8 +157,10 @@ namespace RetroArr.Core.Games
                 query = query.Where(g => g.Title.ToLower().Contains(term) || g.Title.Contains(typed));
             }
 
+            // No content on disk, as the library card shows it. Store entries count only once they lost files.
             if (missingOnly == true)
-                query = query.Where(g => g.MissingSince != null);
+                query = query.Where(g => g.MissingSince != null
+                    || (!g.IsExternal && g.Status != GameStatus.Downloaded && g.Status != GameStatus.InstallerDetected));
 
             if (!string.IsNullOrWhiteSpace(protonDbTier))
             {

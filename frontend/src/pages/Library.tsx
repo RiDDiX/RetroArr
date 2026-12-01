@@ -70,6 +70,7 @@ const Library: React.FC = () => {
 
   const handlePlatformChange = (platformId: string) => {
     setSelectedPlatform(platformId);
+    setCurrentPage(1);
     if (platformId) {
       setSearchParams({ platform: platformId }, { replace: true });
     } else {
@@ -677,11 +678,6 @@ const Library: React.FC = () => {
   const startIndex = (currentPage - 1) * itemsPerPage;
   const endIndex = Math.min(startIndex + itemsPerPage, totalItems);
 
-  // Reset to page 1 when filter changes
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [selectedPlatform, sortOrder, missingOnly, protonFilter]);
-
   // ProtonDB filter only makes sense on PC/Steam platforms. We don't hide it
   // everywhere, but we use the PC category to decide whether to surface it.
   const showProtonFilter = useMemo(() => {
@@ -870,7 +866,7 @@ const Library: React.FC = () => {
           <div className="control-group right" style={{ marginLeft: 'auto' }}>
             <button
               className={`control-btn${missingOnly ? ' active' : ''}`}
-              onClick={() => setMissingOnly(v => !v)}
+              onClick={() => { setMissingOnly(v => !v); setCurrentPage(1); }}
               title={t('missingFilter') || 'Only missing'}
               style={missingOnly ? { background: 'rgba(190,20,20,0.85)', color: '#fff' } : undefined}
             >
@@ -880,7 +876,7 @@ const Library: React.FC = () => {
               <select
                 className="control-btn"
                 value={protonFilter}
-                onChange={(e) => setProtonFilter(e.target.value)}
+                onChange={(e) => { setProtonFilter(e.target.value); setCurrentPage(1); }}
                 title="ProtonDB tier"
                 style={{ minWidth: 110 }}
               >
@@ -897,7 +893,7 @@ const Library: React.FC = () => {
             <select
               className="control-btn"
               value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value as typeof sortOrder)}
+              onChange={(e) => { setSortOrder(e.target.value as typeof sortOrder); setCurrentPage(1); }}
               title="Sort"
               style={{ minWidth: 110 }}
             >
@@ -1069,7 +1065,9 @@ const Library: React.FC = () => {
 
       {
         pagedGames.length === 0 ? (
-          selectedPlatformData ? (
+          missingOnly ? (
+            <EmptyState title={t('noMissingGames') || 'No missing games'} />
+          ) : selectedPlatformData ? (
             <EmptyState
               sprite="unplugged"
               title={t('noGamesForPlatform') || 'No games found for this platform'}

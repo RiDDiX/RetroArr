@@ -18,6 +18,13 @@ const getErrorMessage = e => (e && e.response && e.response.data && e.response.d
   const library = read('pages', 'Library.tsx');
   assert(library.includes('reviewData={bulkReviews[dto.id] ?? null}'), 'Library cards must get null, not undefined, for games without a review row');
 
+  // ---- Library: a filter or sort change goes back to page 1 in the same update, so one load runs, not two ----
+  assert(!/useEffect\(\(\) => \{\s*setCurrentPage\(1\);/.test(library), 'no separate effect may reset the page after a filter change');
+  for (const change of ['setSelectedPlatform(platformId);', 'setMissingOnly(v => !v);', 'setProtonFilter(e.target.value);', 'setSortOrder(e.target.value as typeof sortOrder);']) {
+    assert(library.includes(`${change}\n    setCurrentPage(1);`) || library.includes(`${change} setCurrentPage(1);`), `${change} must reset the page itself`);
+  }
+  assert(/missingOnly \? \(\s*<EmptyState title=\{t\('noMissingGames'\)/.test(library), 'an empty Missing filter must say so');
+
   // ---- Library: the platform-scan poll is one interval held in a ref and cleared on unmount ----
   {
     const block = pick(library, /const waitForScan = \(\) => \{[\s\S]*?\n {4}\};/, 'waitForScan');
