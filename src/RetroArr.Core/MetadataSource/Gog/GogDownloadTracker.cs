@@ -10,6 +10,38 @@ namespace RetroArr.Core.MetadataSource.Gog
     {
         private readonly ConcurrentDictionary<string, GogDownloadStatus> _downloads = new();
         private readonly ConcurrentDictionary<string, CancellationTokenSource> _cancellationTokens = new();
+        private readonly object _startLock = new();
+
+        // False while the same source (game and GOG file) still downloads. The file path is no identity:
+        // it can change once the response headers name the file
+        public bool TryStart(string id, string source, string gameTitle, string fileName, string filePath, long? totalBytes, out CancellationToken token)
+        {
+            lock (_startLock)
+            {
+                if (IsDownloading(source))
+                {
+                    token = default;
+                    return false;
+                }
+                token = Start(id, gameTitle, fileName, filePath, totalBytes);
+                _downloads[id].Source = source;
+                return true;
+            }
+        }
+
+        public bool IsDownloading(string source) =>
+            _downloads.Values.Any(d => d.State == GogDownloadState.Downloading && d.Source == source);
+
+        // Once the response headers are in: the final file name and the size, if the server sent one
+        public void SetFile(string id, string fileName, string filePath, long? totalBytes)
+        {
+            if (_downloads.TryGetValue(id, out var status))
+            {
+                status.FileName = fileName;
+                status.FilePath = filePath;
+                status.TotalBytes = totalBytes ?? 0;
+            }
+        }
 
         public CancellationToken Start(string id, string gameTitle, string fileName, string filePath, long? totalBytes)
         {
@@ -29,14 +61,6 @@ namespace RetroArr.Core.MetadataSource.Gog
             return cts.Token;
         }
 
-        public void Cancel(string id)
-        {
-            if (_cancellationTokens.TryGetValue(id, out var cts))
-            {
-                cts.Cancel();
-            }
-        }
-
         public void UpdateProgress(string id, long bytesDownloaded)
         {
             if (_downloads.TryGetValue(id, out var status))
@@ -52,6 +76,7 @@ namespace RetroArr.Core.MetadataSource.Gog
                 status.State = GogDownloadState.Completed;
                 status.CompletedAt = DateTime.UtcNow;
             }
+            End(id);
         }
 
         public void MarkFailed(string id, string reason)
@@ -62,15 +87,35 @@ namespace RetroArr.Core.MetadataSource.Gog
                 status.ErrorMessage = reason;
                 status.CompletedAt = DateTime.UtcNow;
             }
+            End(id);
         }
 
+        // A running download is only cancelled: its task deletes the partial file and then removes the entry,
+        // so a restart of the same file cannot run into that cleanup
         public void Remove(string id)
         {
-            _downloads.TryRemove(id, out _);
-            if (_cancellationTokens.TryRemove(id, out var cts))
+            if (_downloads.TryGetValue(id, out var status) && status.State == GogDownloadState.Downloading
+                && _cancellationTokens.TryGetValue(id, out var running))
             {
-                cts.Dispose();
+                try
+                {
+                    running.Cancel();
+                    return;
+                }
+                catch (ObjectDisposedException)
+                {
+                    // the download ended in the meantime
+                }
             }
+            _downloads.TryRemove(id, out _);
+            End(id);
+        }
+
+        // The download task is over: its token source goes, once
+        private void End(string id)
+        {
+            if (_cancellationTokens.TryRemove(id, out var cts))
+                cts.Dispose();
         }
 
         public List<GogDownloadStatus> GetAll()
@@ -90,6 +135,8 @@ namespace RetroArr.Core.MetadataSource.Gog
         public string GameTitle { get; set; } = string.Empty;
         public string FileName { get; set; } = string.Empty;
         public string FilePath { get; set; } = string.Empty;
+        // What TryStart compares; the status endpoint lists its fields explicitly and leaves this out
+        public string? Source { get; set; }
         public long TotalBytes { get; set; }
         public long BytesDownloaded { get; set; }
         public GogDownloadState State { get; set; }

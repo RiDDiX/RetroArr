@@ -13,6 +13,7 @@ import ScoreCircle from '../components/ScoreCircle';
 import RegionFlag from '../components/RegionFlag';
 import ProtonDbBadge from '../components/ProtonDbBadge';
 import MonitorPanel from '../components/MonitorPanel';
+import { gogDownloadRows, type GogDownload } from '../utils/gogDownloads';
 import './GameDetails.css';
 
 interface Game {
@@ -87,6 +88,7 @@ interface TorrentResult {
   // Platform detection fields
   detectedPlatform?: string;
   platformFolder?: string;
+  gogDownload?: GogDownload;
 }
 
 interface Platform {
@@ -115,7 +117,6 @@ interface GameReview {
 }
 
 interface GogDownloadResult extends Partial<TorrentResult> {
-  gogDownload?: Record<string, unknown>;
   isOwned?: boolean;
 }
 
@@ -193,7 +194,7 @@ const GameDetails: React.FC = () => {
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [gameFilesLoading, setGameFilesLoading] = useState(false);
   const [gameFilesTotalSize, setGameFilesTotalSize] = useState<string>('');
-  const [gogGameDownloads, setGogGameDownloads] = useState<Array<{ platform: string; name: string; size?: string; manualUrl?: string }>>([]);
+  const [gogGameDownloads, setGogGameDownloads] = useState<GogDownload[]>([]);
   const [gogDownloading, setGogDownloading] = useState<string | null>(null);
 
   // Rename state
@@ -690,20 +691,13 @@ const GameDetails: React.FC = () => {
         console.log('[Release Search] GOG API response:', response.data);
         if (response.data.success && response.data.downloads && response.data.downloads.length > 0) {
           const gamePlatform = availablePlatforms.find(p => p.id === game.platformId);
-          gogDownloads = response.data.downloads.map((dl: Record<string, unknown>, index: number) => ({
-            title: `[GOG] ${game.title} - ${dl.name || dl.platform || 'Download'} ${dl.version || ''}`.trim(),
-            guid: `gog-${game.gogId}-${index}`,
-            size: (dl.size as number) || 0,
-            indexerName: 'GOG Galaxy (Owned)',
-            provider: 'GOG',
-            protocol: 'gog',
-            downloadUrl: dl.manualUrl || dl.downloadUrl,
-            formattedSize: dl.size ? `${((dl.size as number) / 1024 / 1024 / 1024).toFixed(2)} GB` : 'Unknown',
+          gogDownloads = gogDownloadRows(response.data.downloads, {
+            gogId: game.gogId,
+            gameTitle: game.title,
             detectedPlatform: gamePlatform?.name,
             platformFolder: gamePlatform?.folder,
-            gogDownload: dl,
-            isOwned: true // Mark as owned for UI highlighting
-          }));
+            unknownSize: t('unknown')
+          });
           console.log('[Release Search] GOG downloads found:', gogDownloads.length);
         }
       } catch (err: unknown) {
@@ -1653,6 +1647,9 @@ const GameDetails: React.FC = () => {
                   {sortedResults.map((result, index) => {
                     const analysis = analyzeTorrent(result.title);
                     const platform = getResultPlatform(result);
+                    // Owned GOG files go to the game's GOG download, never to a download client
+                    const isGog = result.protocol === 'gog';
+                    const gogUrl = result.gogDownload?.manualUrl;
 
                     return (
                       <div key={index} className={`results-row ${platform.confidence}`}>
@@ -1695,11 +1692,13 @@ const GameDetails: React.FC = () => {
                         </div>
 
                         <div className="col-size" data-label={t('size')}>
-                          <span className="size">{result.formattedSize || `${(result.size / (1024 * 1024 * 1024)).toFixed(2)} GB`}</span>
+                          <span className="size">{result.formattedSize || (Number.isFinite(result.size) ? `${(result.size / (1024 * 1024 * 1024)).toFixed(2)} GB` : t('unknown'))}</span>
                         </div>
 
                         <div className="col-peers" data-label={t('peers')}>
-                          {result.protocol?.toLowerCase() === 'usenet' || result.protocol?.toLowerCase() === 'nzb' ? (
+                          {isGog ? (
+                            <span className="peers-info">-</span>
+                          ) : result.protocol?.toLowerCase() === 'usenet' || result.protocol?.toLowerCase() === 'nzb' ? (
                             <span className="peers-info" title="Grabs (downloads)">
                               {result.grabs != null ? <><FontAwesomeIcon icon={faDownload} /> {result.grabs}</> : '-'}
                             </span>
@@ -1726,7 +1725,17 @@ const GameDetails: React.FC = () => {
 
                         <div className="col-actions" data-label={t('download')}>
                           <div className="download-buttons">
-                            {(result.magnetUrl || result.downloadUrl) && (
+                            {isGog && gogUrl && (
+                              <button
+                                className={`download-btn queue ${gogDownloading === gogUrl ? 'loading' : ''}`}
+                                title={t('download')}
+                                onClick={() => handleGogDownloadToFolder(gogUrl, result.gogDownload?.name, result.gogDownload?.platform)}
+                                disabled={!!gogDownloading}
+                              >
+                                {gogDownloading === gogUrl ? <FontAwesomeIcon icon={faSpinner} spin /> : t('download')}
+                              </button>
+                            )}
+                            {!isGog && (result.magnetUrl || result.downloadUrl) && (
                               <button
                                 className={`download-btn queue ${(downloadingUrl === (result.magnetUrl || result.downloadUrl)) ? 'loading' : ''}`}
                                 title={`${t('downloadsQueue')} ${result.detectedPlatform || 'PC'}`}
@@ -1736,7 +1745,7 @@ const GameDetails: React.FC = () => {
                                 {downloadingUrl === (result.magnetUrl || result.downloadUrl) ? <FontAwesomeIcon icon={faSpinner} spin /> : t('downloadsQueue')}
                               </button>
                             )}
-                            {result.magnetUrl && (
+                            {!isGog && result.magnetUrl && (
                               <button
                                 className={`download-btn magnet ${downloadingUrl === result.magnetUrl ? 'loading' : ''}`}
                                 title={`Download to ${result.detectedPlatform || 'PC'}`}
@@ -1746,7 +1755,7 @@ const GameDetails: React.FC = () => {
                                 {downloadingUrl === result.magnetUrl ? <FontAwesomeIcon icon={faSpinner} spin /> : <FontAwesomeIcon icon={faMagnet} />}
                               </button>
                             )}
-                            {result.downloadUrl && (
+                            {!isGog && result.downloadUrl && (
                               <button
                                 className={`download-btn direct ${downloadingUrl === result.downloadUrl ? 'loading' : ''}`}
                                 title={`Download to ${result.detectedPlatform || 'PC'}`}
@@ -1859,6 +1868,7 @@ const GameDetails: React.FC = () => {
                           </div>
                           <div style={{ color: 'var(--ctp-subtext0)', fontSize: '11px', display: 'flex', gap: '8px' }}>
                             <span style={{ textTransform: 'capitalize' }}>{dl.platform}</span>
+                            {dl.language && <span>{dl.language}</span>}
                             {dl.size && <span>{dl.size}</span>}
                           </div>
                         </div>

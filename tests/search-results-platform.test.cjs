@@ -66,12 +66,19 @@ assert(table.includes('platform-tag ${platform.badge}') && table.includes('{plat
   'the platform column must show the backend platform');
 
 // Owned GOG downloads carry the game's own platform (folder gog), a hardcoded windows would flag every row.
-const gogRows = details.slice(details.indexOf('gogDownloads = response.data.downloads.map'), details.indexOf("console.log('[Release Search] GOG downloads found:'"));
+const gogRows = details.slice(details.indexOf('gogDownloads = gogDownloadRows('), details.indexOf("console.log('[Release Search] GOG downloads found:'"));
 assert(details.includes('const gamePlatform = availablePlatforms.find(p => p.id === game.platformId);'),
   'owned GOG rows must look up the game platform like the download dialog does');
 assert(gogRows.includes('platformFolder: gamePlatform?.folder') && gogRows.includes('detectedPlatform: gamePlatform?.name'),
   'owned GOG rows must carry the game platform folder and name');
 assert(!/platformFolder: 'windows'/.test(gogRows), 'owned GOG rows must not be pinned to windows');
+// Owned GOG rows start the game's GOG download; the download client buttons stay off them
+for (const gate of ['{!isGog && (result.magnetUrl || result.downloadUrl) && (', '{!isGog && result.magnetUrl && (', '{!isGog && result.downloadUrl && (']) {
+  assert(table.includes(gate), `a download client button of the results table is not gated by !isGog: ${gate}`);
+}
+const gogButton = table.slice(table.indexOf('{isGog && gogUrl && ('), table.indexOf('{!isGog && (result.magnetUrl'));
+assert(gogButton.includes('handleGogDownloadToFolder(gogUrl') && !gogButton.includes('handleDownloadWithPlatform'),
+  'the GOG row button must start the GOG download, not the download client dialog');
 const gog = platformOf({ detectedPlatform: 'GOG Galaxy', platformFolder: 'gog' }, 126);
 assert(gog.confidence === 'match', 'an owned GOG row on a GOG game must match');
 

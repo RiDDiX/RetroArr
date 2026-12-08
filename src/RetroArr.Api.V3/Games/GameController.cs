@@ -1899,10 +1899,17 @@ namespace RetroArr.Api.V3.Games
         [HttpPost("{id}/gog-download")]
         public async Task<ActionResult> DownloadGogToGameFolder(int id, [FromBody] GogGameDownloadRequest request)
         {
+            string? startedId = null;
             try
             {
                 var game = await _repository.GetByIdAsync(id);
                 if (game == null) return NotFound();
+
+                // A repeated click is answered before the token refresh and URL lookup; TryStart below decides
+                var source = $"{game.Id}:{request.ManualUrl}";
+                var alreadyRunning = $"This GOG file is already downloading for {game.Title}.";
+                if (_gogDownloadTracker.IsDownloading(source))
+                    return Conflict(new { success = false, message = alreadyRunning });
 
                 var gogSettings = _configService.LoadGogSettings();
                 if (!gogSettings.IsConfigured || string.IsNullOrEmpty(gogSettings.RefreshToken))
@@ -1925,13 +1932,10 @@ namespace RetroArr.Api.V3.Games
                     return BadRequest(new { success = false, message = $"Cannot create download staging folder '{stagingDir}': {ex.Message}" });
                 }
 
-                const string GogClientId = "46899977096215655";
-                const string GogClientSecret = "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9";
-
                 _logger.Info($"[GOG] gog-download: game={id}, manualUrl={request.ManualUrl}, staging={stagingDir}");
 
                 var client = new GogClient(gogSettings.RefreshToken);
-                var refreshed = await client.RefreshTokenAsync(GogClientId, GogClientSecret);
+                var refreshed = await client.RefreshTokenAsync(GogClient.GalaxyClientId, GogClient.GalaxyClientSecret);
                 _configService.SaveGogRefreshToken(client.RefreshToken);
                 if (!refreshed)
                 {
@@ -1951,14 +1955,19 @@ namespace RetroArr.Api.V3.Games
                 var trackId = Guid.NewGuid().ToString("N")[..8];
                 var tracker = _gogDownloadTracker;
 
+                // Tracked before the task runs, so a failure before the response headers still shows as Failed
+                if (!tracker.TryStart(trackId, source, game.Title, fileName, filePath, null, out var ct))
+                    return Conflict(new { success = false, message = alreadyRunning });
+                startedId = trackId;
+
                 _ = Task.Run(async () =>
                 {
-                    System.Threading.CancellationToken ct = default;
+                    var createdFile = false;
                     try
                     {
                         using var httpClient = new System.Net.Http.HttpClient();
                         httpClient.Timeout = TimeSpan.FromHours(2);
-                        using var response = await httpClient.GetAsync(downloadUrl, System.Net.Http.HttpCompletionOption.ResponseHeadersRead);
+                        using var response = await httpClient.GetAsync(downloadUrl, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct);
                         response.EnsureSuccessStatusCode();
 
                         var cdHeader = response.Content.Headers.ContentDisposition?.FileName?.Trim('"', ' ');
@@ -1969,8 +1978,7 @@ namespace RetroArr.Api.V3.Games
                             _logger.Info($"[GOG] Filename ext from Content-Disposition: {fileName}");
                         }
 
-                        var totalBytes = response.Content.Headers.ContentLength;
-                        ct = tracker.Start(trackId, game.Title, fileName, filePath, totalBytes);
+                        tracker.SetFile(trackId, fileName, filePath, response.Content.Headers.ContentLength);
 
                         long totalRead = 0;
                         // Scoped using so the file handle closes BEFORE
@@ -1978,6 +1986,7 @@ namespace RetroArr.Api.V3.Games
                         using (var contentStream = await response.Content.ReadAsStreamAsync())
                         using (var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None))
                         {
+                            createdFile = true;
                             var buffer = new byte[81920];
                             int bytesRead;
                             while ((bytesRead = await contentStream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct)) > 0)
@@ -2026,16 +2035,27 @@ namespace RetroArr.Api.V3.Games
                         }
                         catch (Exception ex) { _logger.Error($"[GOG] PostDownloadProcessor threw: {ex.Message}"); }
                     }
+                    // The partial file goes before the entry stops counting as running, so a restart of the same
+                    // file cannot have its new file deleted by this cleanup
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        try { if (createdFile && System.IO.File.Exists(filePath)) System.IO.File.Delete(filePath); } catch { }
+                        tracker.MarkFailed(trackId, "Download cancelled");
+                        // Cancelled on the Status page, which asked for the entry to go
+                        tracker.Remove(trackId);
+                    }
                     catch (OperationCanceledException)
                     {
-                        tracker.MarkFailed(trackId, "Download cancelled");
-                        try { if (System.IO.File.Exists(filePath)) System.IO.File.Delete(filePath); } catch { }
+                        // HttpClient.Timeout, nobody cancelled
+                        _logger.Error($"[GOG] Staged download timed out: {filePath}");
+                        try { if (createdFile && System.IO.File.Exists(filePath)) System.IO.File.Delete(filePath); } catch { }
+                        tracker.MarkFailed(trackId, "Download timed out");
                     }
                     catch (Exception ex)
                     {
-                        tracker.MarkFailed(trackId, ex.Message);
                         _logger.Error($"[GOG] Staged download failed: {ex.Message}");
-                        try { if (System.IO.File.Exists(filePath)) System.IO.File.Delete(filePath); } catch { }
+                        try { if (createdFile && System.IO.File.Exists(filePath)) System.IO.File.Delete(filePath); } catch { }
+                        tracker.MarkFailed(trackId, ex.Message);
                     }
                 });
 
@@ -2043,22 +2063,24 @@ namespace RetroArr.Api.V3.Games
             }
             catch (Exception ex)
             {
+                // Registered but the download task never started: the entry must not stay Downloading
+                if (startedId != null) _gogDownloadTracker.MarkFailed(startedId, ex.Message);
                 _logger.Error($"[GOG] gog-download exception: {ex.Message}");
                 return BadRequest(new { success = false, message = ex.Message });
             }
         }
 
-        private static string ResolveGogFileName(GogGameDownloadRequest request, string downloadUrl)
+        // The CDN name is the installer's own ("setup_game_1.2_(64bit).exe", "setup_game-1.bin"): one per language and
+        // part, and the parts are found by it. The GOG name is the game's title for all of them.
+        public static string ResolveGogFileName(GogGameDownloadRequest request, string downloadUrl)
         {
             string cdnFileName = string.Empty;
             try { cdnFileName = Path.GetFileName(new Uri(downloadUrl).LocalPath); }
             catch { }
 
-            var fileName = request.FileName;
+            var fileName = Path.HasExtension(cdnFileName) ? cdnFileName : request.FileName;
             if (string.IsNullOrEmpty(fileName))
                 fileName = !string.IsNullOrEmpty(cdnFileName) ? cdnFileName : "gog_setup";
-            else if (!Path.HasExtension(fileName) && !string.IsNullOrEmpty(cdnFileName) && Path.HasExtension(cdnFileName))
-                fileName += Path.GetExtension(cdnFileName);
 
             if (!Path.HasExtension(fileName))
             {

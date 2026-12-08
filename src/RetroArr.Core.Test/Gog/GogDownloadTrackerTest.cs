@@ -31,22 +31,6 @@ namespace RetroArr.Core.Test.Gog
         }
 
         [Test]
-        public void Cancel_SetsCancellationToken()
-        {
-            var ct = _tracker.Start("abc", "Game", "file.exe", "/tmp/file.exe", 1000);
-            Assert.That(ct.IsCancellationRequested, Is.False);
-
-            _tracker.Cancel("abc");
-            Assert.That(ct.IsCancellationRequested, Is.True);
-        }
-
-        [Test]
-        public void Cancel_NonExistent_DoesNotThrow()
-        {
-            Assert.DoesNotThrow(() => _tracker.Cancel("nonexistent"));
-        }
-
-        [Test]
         public void UpdateProgress_TracksBytes()
         {
             _tracker.Start("abc", "Game", "file.exe", "/tmp/file.exe", 1000);
@@ -83,6 +67,7 @@ namespace RetroArr.Core.Test.Gog
         public void Remove_DeletesEntry()
         {
             _tracker.Start("abc", "Game", "file.exe", "/tmp/file.exe", 1000);
+            _tracker.MarkCompleted("abc");
             _tracker.Remove("abc");
 
             Assert.That(_tracker.Get("abc"), Is.Null);
@@ -114,15 +99,102 @@ namespace RetroArr.Core.Test.Gog
             Assert.That(status!.ProgressPercent, Is.EqualTo(0.0));
         }
 
+        // The Status page's remove on a running download cancels it. The entry stays, still counting as running,
+        // until the download task has deleted its partial file and removes it.
         [Test]
-        public void Remove_DisposesCancellationToken()
+        public void Remove_RunningDownload_OnlyCancelsIt()
         {
             var ct = _tracker.Start("abc", "Game", "file.exe", "/tmp/file.exe", 1000);
+
             _tracker.Remove("abc");
 
+            Assert.That(ct.IsCancellationRequested, Is.True);
+            Assert.That(_tracker.Get("abc")!.State, Is.EqualTo(GogDownloadState.Downloading));
+
+            // what the task does after its cleanup
+            _tracker.MarkFailed("abc", "Download cancelled");
+            _tracker.Remove("abc");
             Assert.That(_tracker.Get("abc"), Is.Null);
-            // After removal, the token source is disposed - requesting cancel on a disposed CTS throws
-            // This is expected behavior: the download is gone, no need to cancel
+        }
+
+        // Registered before the response headers: a failure then still shows, the size follows with the headers
+        [Test]
+        public void TryStart_UnknownTotal_ShowsFailureAndTakesTheSizeLater()
+        {
+            Assert.That(_tracker.TryStart("a", "1:/downlink/a", "Game", "file.exe", "/tmp/file.exe", null, out _), Is.True);
+            var status = _tracker.Get("a")!;
+            Assert.That((status.State, status.TotalBytes, status.ProgressPercent), Is.EqualTo((GogDownloadState.Downloading, 0L, 0.0)));
+
+            _tracker.SetFile("a", "file2.exe", "/tmp/file2.exe", 1000);
+            _tracker.UpdateProgress("a", 250);
+            Assert.That((status.FileName, status.FilePath, status.TotalBytes, status.ProgressPercent), Is.EqualTo(("file2.exe", "/tmp/file2.exe", 1000L, 25.0)));
+
+            Assert.That(_tracker.TryStart("b", "1:/downlink/b", "Game", "other.exe", "/tmp/other.exe", null, out _), Is.True);
+            _tracker.MarkFailed("b", "connection refused");
+            Assert.That(_tracker.Get("b")!.State, Is.EqualTo(GogDownloadState.Failed));
+        }
+
+        // The same GOG file of the same game is one download, whatever file name the headers gave it
+        [Test]
+        public void TryStart_SameSourceWhileDownloading_IsRefused_EvenAfterTheFileWasRenamed()
+        {
+            Assert.That(_tracker.TryStart("a", "1:/downlink/en", "Game", "Game", "/tmp/Game", null, out _), Is.True);
+            _tracker.SetFile("a", "Game.exe", "/tmp/Game.exe", 1000);
+
+            Assert.That(_tracker.TryStart("b", "1:/downlink/en", "Game", "Game", "/tmp/Game", null, out _), Is.False);
+            Assert.That(_tracker.Get("b"), Is.Null);
+        }
+
+        // Two installers of one game share a name (languages): the path alone is no duplicate
+        [Test]
+        public void TryStart_OtherSourceWithTheSamePath_IsAccepted()
+        {
+            Assert.That(_tracker.TryStart("a", "1:/downlink/en", "Game", "Game.exe", "/tmp/Game.exe", null, out _), Is.True);
+
+            Assert.That(_tracker.TryStart("b", "1:/downlink/de", "Game", "Game.exe", "/tmp/Game.exe", null, out _), Is.True);
+            Assert.That(_tracker.TryStart("c", "2:/downlink/en", "Other", "Game.exe", "/tmp/Game.exe", null, out _), Is.True);
+        }
+
+        [TestCase("completed")]
+        [TestCase("failed")]
+        public void TryStart_AfterTheDownloadEnded_IsAccepted(string end)
+        {
+            _tracker.TryStart("a", "1:/downlink/en", "Game", "Game.exe", "/tmp/Game.exe", null, out _);
+            if (end == "completed") _tracker.MarkCompleted("a");
+            else _tracker.MarkFailed("a", "boom");
+
+            Assert.That(_tracker.IsDownloading("1:/downlink/en"), Is.False);
+            Assert.That(_tracker.TryStart("b", "1:/downlink/en", "Game", "Game.exe", "/tmp/Game.exe", null, out _), Is.True);
+        }
+
+        // Cancelled and restarted at once: the restart waits until the cancelled task has cleaned up
+        [Test]
+        public void TryStart_AfterCancel_WaitsForTheCleanup()
+        {
+            _tracker.TryStart("a", "1:/downlink/en", "Game", "Game.exe", "/tmp/Game.exe", null, out var ct);
+            _tracker.Remove("a");
+
+            Assert.That(ct.IsCancellationRequested, Is.True);
+            Assert.That(_tracker.TryStart("b", "1:/downlink/en", "Game", "Game.exe", "/tmp/Game.exe", null, out _), Is.False);
+
+            _tracker.MarkFailed("a", "Download cancelled");
+            _tracker.Remove("a");
+            Assert.That(_tracker.TryStart("c", "1:/downlink/en", "Game", "Game.exe", "/tmp/Game.exe", null, out _), Is.True);
+        }
+
+        // The Status page removes finished rows too: that must not hit a disposed token source
+        [Test]
+        public void Remove_AfterCompletionOrFailure_RemovesWithoutThrowing()
+        {
+            _tracker.Start("done", "Game", "a.exe", "/tmp/a.exe", 1000);
+            _tracker.Start("failed", "Game", "b.exe", "/tmp/b.exe", 1000);
+            _tracker.MarkCompleted("done");
+            _tracker.MarkFailed("failed", "boom");
+
+            Assert.DoesNotThrow(() => _tracker.Remove("done"));
+            Assert.DoesNotThrow(() => _tracker.Remove("failed"));
+            Assert.DoesNotThrow(() => _tracker.Remove("done"));
+            Assert.That(_tracker.GetAll(), Is.Empty);
         }
     }
 }

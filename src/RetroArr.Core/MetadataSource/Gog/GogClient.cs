@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Diagnostics.CodeAnalysis;
 using RetroArr.Core.Logging;
@@ -24,6 +26,10 @@ namespace RetroArr.Core.MetadataSource.Gog
         private const string GogAuthUrl = "https://auth.gog.com";
         private const string GogApiUrl = "https://api.gog.com";
         private const string GogEmbedUrl = "https://embed.gog.com";
+
+        // GOG Galaxy OAuth credentials (publicly known from GOG Galaxy client)
+        public const string GalaxyClientId = "46899977096215655";
+        public const string GalaxyClientSecret = "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9";
 
         public GogClient(string? refreshToken = null)
         {
@@ -184,7 +190,8 @@ namespace RetroArr.Core.MetadataSource.Gog
             }
 
             var content = await response.Content.ReadAsStringAsync();
-            _logger.Info($"[GOG] Downloads response for {gogId}: {content.Substring(0, Math.Min(500, content.Length))}...");
+            // The body holds account data and download links, so only its size goes to the log
+            _logger.Info($"[GOG] Downloads response for {gogId}: {(int)response.StatusCode}, {content.Length} chars");
             
             var details = JsonSerializer.Deserialize<GogAccountGameDetails>(content, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
@@ -241,20 +248,21 @@ namespace RetroArr.Core.MetadataSource.Gog
                         else if (item.ValueKind == JsonValueKind.Array)
                         {
                             // Language-wrapped: ["English", {"windows": [...]}] or ["English", {download}]
+                            var language = WrapperLanguage(item);
                             foreach (var subItem in item.EnumerateArray())
                             {
                                 if (subItem.ValueKind != JsonValueKind.Object) continue;
                                 
                                 if (IsDownloadObject(subItem))
                                 {
-                                    downloads.Add(ParseDownloadObject(subItem, "windows"));
+                                    downloads.Add(ParseDownloadObject(subItem, "windows", language));
                                 }
                                 else
                                 {
                                     foreach (var platform in subItem.EnumerateObject())
                                     {
                                         if (platform.Value.ValueKind == JsonValueKind.Array)
-                                            ExtractPlatformDownloads(platform.Value, platform.Name, downloads);
+                                            ExtractPlatformDownloads(platform.Value, platform.Name, downloads, language);
                                     }
                                 }
                             }
@@ -267,6 +275,10 @@ namespace RetroArr.Core.MetadataSource.Gog
                 _logger.Error($"[GOG] Error parsing downloads: {ex.Message}");
             }
             
+            // A file without a link cannot be downloaded; GOG can list the same file more than once
+            downloads = downloads.Where(d => !string.IsNullOrEmpty(d.ManualUrl))
+                .DistinctBy(d => (d.Platform, d.Name, d.Language, d.ManualUrl))
+                .ToList();
             _logger.Info($"[GOG] Found {downloads.Count} downloads for {gogId}");
 
             return downloads;
@@ -341,24 +353,35 @@ namespace RetroArr.Core.MetadataSource.Gog
             return null;
         }
 
-        private static void ExtractPlatformDownloads(JsonElement platformArray, string platformName, List<GogDownloadFile> downloads)
+        private static void ExtractPlatformDownloads(JsonElement platformArray, string platformName, List<GogDownloadFile> downloads, string? language = null)
         {
             foreach (var item in platformArray.EnumerateArray())
             {
                 if (item.ValueKind == JsonValueKind.Object)
                 {
-                    downloads.Add(ParseDownloadObject(item, platformName));
+                    downloads.Add(ParseDownloadObject(item, platformName, language));
                 }
                 else if (item.ValueKind == JsonValueKind.Array)
                 {
                     // Language-wrapped: ["English", {manualUrl, name, size}]
+                    var itemLanguage = WrapperLanguage(item) ?? language;
                     foreach (var subItem in item.EnumerateArray())
                     {
                         if (subItem.ValueKind == JsonValueKind.Object)
-                            downloads.Add(ParseDownloadObject(subItem, platformName));
+                            downloads.Add(ParseDownloadObject(subItem, platformName, itemLanguage));
                     }
                 }
             }
+        }
+
+        private static string? WrapperLanguage(JsonElement wrapper)
+        {
+            foreach (var part in wrapper.EnumerateArray())
+            {
+                if (part.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(part.GetString()))
+                    return part.GetString();
+            }
+            return null;
         }
 
         private static bool IsDownloadObject(JsonElement obj)
@@ -366,7 +389,31 @@ namespace RetroArr.Core.MetadataSource.Gog
             return obj.TryGetProperty("manualUrl", out _) || obj.TryGetProperty("manual_url", out _);
         }
 
-        private static GogDownloadFile ParseDownloadObject(JsonElement obj, string platform)
+        private static readonly Regex SizeText = new(@"^\s*(\d+(?:[.,]\d+)?)\s*(B|KB|MB|GB|TB)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        // GOG sends the size as bytes or as text like "1.2 GB" (1024-based); anything else is unknown
+        public static long? ParseSizeBytes(JsonElement size)
+        {
+            if (size.ValueKind == JsonValueKind.Number)
+                return size.TryGetInt64(out var count) && count >= 0 ? count : null;
+            if (size.ValueKind != JsonValueKind.String)
+                return null;
+
+            var match = SizeText.Match(size.GetString() ?? string.Empty);
+            if (!match.Success)
+                return null;
+            var number = match.Groups[1].Value;
+            // "1,234 MB" may be a thousands separator: no guess
+            var comma = number.IndexOf(',');
+            if (comma >= 0 && number.Length - comma - 1 == 3)
+                return null;
+            var value = double.Parse(number.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+            var power = Array.IndexOf(new[] { "B", "KB", "MB", "GB", "TB" }, match.Groups[2].Value.ToUpperInvariant());
+            var bytes = value * Math.Pow(1024, power);
+            return bytes < long.MaxValue ? (long)Math.Round(bytes) : null;
+        }
+
+        private static GogDownloadFile ParseDownloadObject(JsonElement obj, string platform, string? language = null)
         {
             // Handle both camelCase (manualUrl) and snake_case (manual_url)
             string? manualUrl = null;
@@ -380,14 +427,23 @@ namespace RetroArr.Core.MetadataSource.Gog
                 name = nameEl.GetString() ?? "Unknown";
 
             string? size = null;
-            if (obj.TryGetProperty("size", out var sizeEl) && sizeEl.ValueKind == JsonValueKind.String)
-                size = sizeEl.GetString();
+            long? sizeBytes = null;
+            if (obj.TryGetProperty("size", out var sizeEl))
+            {
+                if (sizeEl.ValueKind == JsonValueKind.String)
+                    size = sizeEl.GetString();
+                sizeBytes = ParseSizeBytes(sizeEl);
+                if (sizeBytes == null && !string.IsNullOrWhiteSpace(size))
+                    _logger.Info($"[GOG] Size not understood: '{size}'");
+            }
 
             return new GogDownloadFile
             {
                 Platform = platform,
                 Name = name,
                 Size = size,
+                SizeBytes = sizeBytes,
+                Language = language,
                 ManualUrl = manualUrl
             };
         }
@@ -599,6 +655,8 @@ namespace RetroArr.Core.MetadataSource.Gog
         public string Platform { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public string? Size { get; set; }
+        public long? SizeBytes { get; set; }
+        public string? Language { get; set; }
         public string? ManualUrl { get; set; }
     }
 

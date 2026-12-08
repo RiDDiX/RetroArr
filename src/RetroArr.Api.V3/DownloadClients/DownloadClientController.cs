@@ -154,12 +154,13 @@ namespace RetroArr.Api.V3.DownloadClients
             return NoContent();
         }
 
+        private static readonly TimeSpan QueueClientTimeout = TimeSpan.FromSeconds(30);
+
         [HttpGet("queue")]
         public async Task<ActionResult<List<DownloadStatus>>> GetQueue()
         {
-            var allDownloads = new List<DownloadStatus>();
-
-            foreach (var config in _clients.Where(c => c.Enable))
+            // The clients are asked side by side, one that does not answer must not hold up the queue
+            async Task<List<DownloadStatus>> FetchAsync(DownloadClient config)
             {
                 try
                 {
@@ -187,7 +188,7 @@ namespace RetroArr.Api.V3.DownloadClients
 
                     if (client != null)
                     {
-                        var downloads = await client.GetDownloadsAsync();
+                        var downloads = await client.GetDownloadsAsync().WaitAsync(QueueClientTimeout);
                         foreach (var d in downloads) 
                         {
                             d.ClientId = config.Id;
@@ -222,14 +223,21 @@ namespace RetroArr.Api.V3.DownloadClients
                             ).ToList();
                         }
 
-                        allDownloads.AddRange(downloads);
+                        return downloads;
                     }
+                }
+                catch (TimeoutException)
+                {
+                    _logger.Error($"Download client {config.Name} did not answer within {QueueClientTimeout.TotalSeconds:0} seconds, its downloads are left out of the queue");
                 }
                 catch (Exception ex)
                 {
                     _logger.Error($"Error fetching downloads for client {config.Name}: {ex.Message}");
                 }
+                return new List<DownloadStatus>();
             }
+
+            var allDownloads = (await Task.WhenAll(_clients.Where(c => c.Enable).Select(FetchAsync))).SelectMany(d => d).ToList();
 
             // Resolve game titles from DB, in one query: a client lists every seeding torrent, NZBGet its whole history
             var games = (await _gameRepository.GetListItemsAsync(allDownloads.Where(d => d.GameId.HasValue).Select(d => d.GameId!.Value).ToHashSet()))
@@ -600,6 +608,9 @@ namespace RetroArr.Api.V3.DownloadClients
         {
             if (!string.IsNullOrEmpty(request.ImportSubfolder) && PostDownloadProcessor.ImportSubfolderName(request.ImportSubfolder) == null)
                 return BadRequest(new { message = "ImportSubfolder must be Main, Patches or DLC." });
+            // A GOG installer link is no torrent or NZB, no download client can fetch it
+            if (string.Equals(request.Protocol, "gog", StringComparison.OrdinalIgnoreCase))
+                return BadRequest(new { message = "Owned GOG files are not sent to a download client. Download them with the game's GOG download." });
             try
             {
                 // The URL carries the indexer's API key (Prowlarr/Jackett apikey=, tracker passkeys)
@@ -619,10 +630,6 @@ namespace RetroArr.Api.V3.DownloadClients
                         platformFolder = gamePlatform?.FolderName;
                     if (game != null && deriveSubfolder)
                         importSubfolder = PostDownloadProcessor.ImportSubfolderFor(request.ReleaseTitle!, game.Title, gamePlatform);
-                }
-                if (!string.IsNullOrEmpty(platformFolder) || request.GameId.HasValue)
-                {
-                    _platformTracker.Track(request.Url, platformFolder, request.GameId, importSubfolder, request.ReleaseTitle);
                 }
                 
                 DownloadClient? client = null;
@@ -666,6 +673,12 @@ namespace RetroArr.Api.V3.DownloadClients
                     return BadRequest(new { message = $"No enabled {(isNzb ? "Usenet" : "Torrent")} download client found." });
                 }
                 
+                // Tracked once a client exists for it; an add that client then refuses still leaves the entry
+                if (!string.IsNullOrEmpty(platformFolder) || request.GameId.HasValue)
+                {
+                    _platformTracker.Track(request.Url, platformFolder, request.GameId, importSubfolder, request.ReleaseTitle);
+                }
+
                 if (client.Implementation.Equals("qBittorrent", StringComparison.OrdinalIgnoreCase))
                 {
                     var qbClient = new QBittorrentClient(

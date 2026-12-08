@@ -315,7 +315,35 @@ namespace RetroArr.Core.Test.Download
             Assert.That(tracker.LookupImportSubfolder("Halo 3 Update"), Is.EqualTo("Patches"));
         }
 
-        private async Task<(DownloadClientController Controller, DownloadPlatformTracker Tracker)> SetUpAsync(Game game, TrackedDownloadService? trackedDownloads = null)
+        // Owned GOG installers come with the search results, but no download client can fetch them
+        [TestCase("gog")]
+        [TestCase("GOG")]
+        public async Task AddGogFile_IsRefusedBeforeAnyClient(string protocol)
+        {
+            var (controller, tracker) = await SetUpAsync(new Game { Id = 1, Title = "Hades", PlatformId = 126 });
+
+            var result = await controller.AddTorrent(new AddTorrentRequest
+            {
+                Url = "/downlink/hades/en1installer0", Protocol = protocol, GameId = 1, PlatformFolder = "gog", ReleaseTitle = "[GOG] Hades"
+            });
+
+            var refused = (BadRequestObjectResult)result;
+            Assert.That(JsonSerializer.Serialize(refused.Value), Does.Contain("GOG download"), "the add went on to a download client");
+            Assert.That(tracker.GetAll(), Is.Empty);
+        }
+
+        [Test]
+        public async Task AddWithoutClient_TracksNothing()
+        {
+            var (controller, tracker) = await SetUpAsync(new Game { Id = 1, Title = "Halo 3", PlatformId = 31 }, withClient: false);
+
+            var result = await controller.AddTorrent(new AddTorrentRequest { Url = "magnet:?xt=urn:btih:abc", Protocol = "torrent", GameId = 1 });
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+            Assert.That(tracker.GetAll(), Is.Empty, "a refused add left a tracking entry");
+        }
+
+        private async Task<(DownloadClientController Controller, DownloadPlatformTracker Tracker)> SetUpAsync(Game game, TrackedDownloadService? trackedDownloads = null, bool withClient = true)
         {
             var dbOptions = new DbContextOptionsBuilder<RetroArrDbContext>()
                 .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -326,8 +354,11 @@ namespace RetroArr.Core.Test.Download
                 await ctx.SaveChangesAsync();
             }
             var tracker = new DownloadPlatformTracker(Path.Combine(_root, "config"));
-            // No download client is configured: the request is tracked, then refused.
-            var controller = new DownloadClientController(new ConfigurationService(_root), null!, tracker, trackedDownloads!, null!, null!, null!,
+            // A client no implementation knows: the request is tracked, then refused without a network call.
+            var config = new ConfigurationService(_root);
+            if (withClient)
+                config.SaveDownloadClients(new List<DownloadClient> { new() { Id = 1, Name = "stub", Implementation = "stub" } });
+            var controller = new DownloadClientController(config, null!, tracker, trackedDownloads!, null!, null!, null!,
                 new SqliteGameRepository(new DbFactory(dbOptions)));
             return (controller, tracker);
         }

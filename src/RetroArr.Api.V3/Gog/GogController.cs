@@ -27,9 +27,8 @@ namespace RetroArr.Api.V3.Gog
             _gameRepository = gameRepository;
         }
 
-        // GOG Galaxy OAuth credentials (publicly known from GOG Galaxy client)
-        private const string GogClientId = "46899977096215655";
-        private const string GogClientSecret = "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9";
+        private const string GogClientId = GogClient.GalaxyClientId;
+        private const string GogClientSecret = GogClient.GalaxyClientSecret;
         private const string GogRedirectUri = "https://embed.gog.com/on_login_success?origin=client";
 
         [HttpGet("settings")]

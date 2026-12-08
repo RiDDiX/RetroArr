@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -252,7 +253,7 @@ namespace RetroArr.Core.Download
                                 Id = slot.GetProperty("nzo_id").GetString() ?? string.Empty,
                                 Name = slot.GetProperty("filename").GetString() ?? string.Empty,
                                 Size = ParseSize(slot.GetProperty("size").GetString()),
-                                Progress = float.Parse(slot.GetProperty("percentage").GetString() ?? "0"),
+                                Progress = float.Parse(slot.GetProperty("percentage").GetString() ?? "0", CultureInfo.InvariantCulture),
                                 State = slot.GetProperty("status").GetString()?.ToLower() == "paused" ? DownloadState.Paused : DownloadState.Downloading,
                                 Category = slot.GetProperty("cat").GetString(),
                                 DownloadPath = null // Queue doesn't always show final path
@@ -312,7 +313,7 @@ namespace RetroArr.Core.Download
             {
                var parts = sizeStr.Split(' ');
                if (parts.Length < 2) return 0;
-               double val = double.Parse(parts[0]);
+               double val = double.Parse(parts[0], CultureInfo.InvariantCulture);
                return parts[1].ToUpper() switch
                {
                    "KB" => (long)(val * 1024),

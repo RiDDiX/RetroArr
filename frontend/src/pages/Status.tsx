@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useTranslation } from '../i18n/translations';
 import apiClient, { getErrorMessage } from '../api/client';
 import { formatDate } from '../utils/date';
+import { formatBytes } from '../utils/formatBytes';
 import './Status.css';
 
 const API_BASE = '/downloadclient';
@@ -161,14 +162,6 @@ function ShowMore({ total, shown, onMore }: { total: number; shown: number; onMo
       <button className="btn-secondary" onClick={onMore}>Show more ({total - shown} left)</button>
     </div>
   );
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
 }
 
 function getStateBadgeClass(state: string | number): string {
