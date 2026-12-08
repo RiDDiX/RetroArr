@@ -1,3 +1,8 @@
+## v1.0.244 (2026-12-08)
+
+### Changes
+- fix: GOG files now start direct downloads and show size in GB (61ba245)
+
 ## v1.0.243 (2026-12-01)
 
 ### Changes
