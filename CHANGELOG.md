@@ -1,3 +1,8 @@
+## v1.0.245 (2026-12-09)
+
+### Changes
+- fix(deps): resolve 12 alerts in cross-spawn, react-router, ws, minimatch, glob, terser, http-proxy-middleware (d1e90c7)
+
 ## v1.0.244 (2026-12-08)
 
 ### Changes
