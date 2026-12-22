@@ -16,7 +16,7 @@
   <WebUI>https://[IP]:[PORT:2728]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/RiDDiX/RetroArr/main/_unraid/retroarr.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/RiDDiX/RetroArr/main/frontend/src/assets/app_logo.png</Icon>
-  <ExtraParams/>
+  <ExtraParams>--restart=unless-stopped</ExtraParams>
   <PostArgs/>
   <CPUset/>
   <DateInstalled/>
@@ -63,6 +63,11 @@
       <ContainerDir>/downloads</ContainerDir>
       <Mode>rw</Mode>
     </Volume>
+    <Volume>
+      <HostDir>/mnt/user/appdata/RetroArr/savestates</HostDir>
+      <ContainerDir>/app/savestates</ContainerDir>
+      <Mode>rw</Mode>
+    </Volume>
   </Data>
   <Environment>
     <Variable>
@@ -92,6 +97,7 @@
   <Config Name="Appdata" Target="/app/config" Default="/mnt/user/appdata/RetroArr/config" Mode="rw" Description="Location for RetroArr configuration and database." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/RetroArr/config</Config>
   <Config Name="Games Library" Target="/media" Default="/mnt/user/games" Mode="rw" Description="Location of your game library." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/games</Config>
   <Config Name="Downloads" Target="/downloads" Default="/mnt/user/downloads" Mode="rw" Description="Downloads directory for completed files." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/downloads</Config>
+  <Config Name="Save States" Target="/app/savestates" Default="/mnt/user/appdata/RetroArr/savestates" Mode="rw" Description="Emulator save states. Without this folder they are lost when the container is updated." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/appdata/RetroArr/savestates</Config>
   <Config Name="PUID" Target="PUID" Default="1000" Description="User ID for file permissions." Type="Variable" Display="advanced" Required="false" Mask="false">1000</Config>
   <Config Name="PGID" Target="PGID" Default="1000" Description="Group ID for file permissions." Type="Variable" Display="advanced" Required="false" Mask="false">1000</Config>
 </Container>

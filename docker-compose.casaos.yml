@@ -9,6 +9,7 @@ services:
     volumes:
       - /DATA/AppData/RetroArr/config:/app/config
       - /DATA/Media:/media
+      - /DATA/AppData/RetroArr/savestates:/app/savestates
     restart: unless-stopped
     environment:
       - DOTNET_RUNNING_IN_CONTAINER=true

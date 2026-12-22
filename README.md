@@ -131,6 +131,7 @@ services:
     volumes:
       - /DATA/AppData/RetroArr/config:/app/config
       - /DATA/Media:/media
+      - /DATA/AppData/RetroArr/savestates:/app/savestates
     environment:
       - DOTNET_RUNNING_IN_CONTAINER=true
       - RETROARR_HTTPS_PORT=2728
@@ -241,7 +242,7 @@ Everything lives under `config/` (Docker: `/app/config`) as JSON files. Nothing 
 |------|-------------|
 | `/app/config` | All config, database, logs, EmulatorJS assets, certs, and prefill-tool sessions/state |
 | `/media` | Your game library root |
-| `/app/savestates` | EmulatorJS save states (optional, separate volume keeps them out of backups) |
+| `/app/savestates` | EmulatorJS save states. Without this volume they are lost when the container is updated |
 | `/downloads` | Where download clients drop files (optional) |
 
 **External database (PostgreSQL / MariaDB)**

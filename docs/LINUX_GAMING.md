@@ -96,5 +96,6 @@ services:
     volumes:
       - ~/.config/retroarr:/app/config
       - ~/Games:/media
+      - ~/.config/retroarr-savestates:/app/savestates
     restart: unless-stopped
 ```

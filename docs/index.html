@@ -186,6 +186,7 @@
           <h3>🖥️ Docker CLI</h3>
           <pre><code>docker run -d \
   --name retroarr \
+  --restart unless-stopped \
   -p 2727:2727 \
   -p 2728:2728 \
   -e RETROARR_HTTPS_PORT=2728 \

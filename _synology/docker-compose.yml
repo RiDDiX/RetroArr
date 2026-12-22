@@ -11,6 +11,7 @@ services:
       - /volume1/docker/retroarr/config:/app/config
       - /volume1/games:/media
       - /volume1/downloads:/downloads
+      - /volume1/docker/retroarr/savestates:/app/savestates
     environment:
       - PUID=1000
       - PGID=1000

@@ -5,7 +5,11 @@ on:
     branches:
       - main
       - master
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: docker-build-${{ github.ref }}
@@ -68,6 +72,9 @@ jobs:
       - name: Frontend tests
         run: npm run test:frontend
 
+      - name: Frontend unit tests
+        run: npm run test:unit
+
       - name: Build frontend
         run: npm run build
 
@@ -94,11 +101,13 @@ jobs:
         run: dotnet test RetroArr.Core.Test/RetroArr.Core.Test.csproj --no-build -c Release --verbosity normal
 
   build:
+    if: github.event_name != 'pull_request'
     needs: quality-gate
     runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
+      actions: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -114,7 +123,9 @@ jobs:
       - name: Get current version and bump
         id: version
         run: |
-          CURRENT_VERSION=$(node -p "require('./package.json').version")
+          # A commit pushed during the previous build doesn't have its bump yet, so the newest tag counts too
+          CURRENT_VERSION=$( (node -p "require('./package.json').version"; git tag -l 'v*' | sed 's/^v//') \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
           echo "Current version: $CURRENT_VERSION"
           
           IFS='.' read -ra VERSION_PARTS <<< "$CURRENT_VERSION"
@@ -128,19 +139,20 @@ jobs:
           echo "New version: $NEW_VERSION"
           echo "new_version=$NEW_VERSION" >> $GITHUB_OUTPUT
           
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.version='$NEW_VERSION';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');"
+          npm pkg set version="$NEW_VERSION"
 
       - name: Generate changelog
         run: |
           NEW_VERSION="${{ steps.version.outputs.new_version }}"
           DATE=$(date +"%Y-%m-%d")
           
-          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          # Not git describe: the newest tag may sit beside this commit's history
+          LAST_TAG=$(git tag -l 'v*' --sort=-v:refname | head -n 1)
           
           if [ -z "$LAST_TAG" ]; then
             COMMITS=$(git log --pretty=format:"- %s (%h)" --no-merges -n 50)
           else
-            COMMITS=$(git log ${LAST_TAG}..HEAD --pretty=format:"- %s (%h)" --no-merges)
+            COMMITS=$(git log ${LAST_TAG}..HEAD --pretty=format:"- %s (%h)" --no-merges --invert-grep --grep='^chore: bump version to v')
           fi
           
           echo "## v${NEW_VERSION} (${DATE})" > /tmp/new_changelog.md
@@ -205,14 +217,30 @@ jobs:
           git add package.json CHANGELOG.md
           NEW_VERSION="${{ steps.version.outputs.new_version }}"
           git commit -m "chore: bump version to v${NEW_VERSION} [skip ci]" || echo "No changes to commit"
-          git push origin HEAD:${{ github.ref_name }}
 
+      # Before the push below, so the tag stays on what was tested and built
       - name: Create Git tag
         run: |
           NEW_VERSION="${{ steps.version.outputs.new_version }}"
           git tag -a "v${NEW_VERSION}" -m "Release v${NEW_VERSION}" || echo "Tag exists"
           git push origin "v${NEW_VERSION}" || echo "Tag push failed"
         continue-on-error: true
+
+      - name: Push version bump
+        run: |
+          NEW_VERSION="${{ steps.version.outputs.new_version }}"
+          for attempt in 1 2 3 4 5; do
+            git push origin HEAD:${{ github.ref_name }} && exit 0
+            # The branch moved during the build. A rebase would conflict with another bump, so redo this one on top
+            git fetch origin ${{ github.ref_name }}
+            git reset --hard FETCH_HEAD
+            npm pkg set version="$NEW_VERSION"
+            cat /tmp/new_changelog.md CHANGELOG.md > /tmp/full_changelog.md
+            mv /tmp/full_changelog.md CHANGELOG.md
+            git commit -am "chore: bump version to v${NEW_VERSION} [skip ci]"
+          done
+          echo "::error::Could not push the version bump"
+          exit 1
 
       - name: Build Summary
         run: |

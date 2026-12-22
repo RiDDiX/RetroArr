@@ -1,37 +1,3 @@
-# Stage 0: Download EmulatorJS assets
-FROM alpine:3.19 AS emulatorjs
-WORKDIR /emulatorjs
-RUN apk add --no-cache curl unzip
-
-# Pre-warm the EmulatorJS asset cache from the CDN. This is an optimization only:
-# the runtime (EmulatorController) fetches any missing file from the same CDN on
-# first use and caches it under /app/config/emulatorjs. So a CDN outage at build
-# time must NOT fail the whole image build -- retry hard, then warn and continue
-# ( -f keeps a 404 from being saved as a bogus asset ).
-RUN mkdir -p /emulatorjs/data && \
-    for f in loader.js emulator.min.js emulator.min.css version.json GameManager.js \
-             gamepad.js nipplejs.js shaders.js storage.js socket.io.min.js; do \
-      curl -fsSL --retry 5 --retry-delay 3 --retry-connrefused --retry-all-errors \
-        -o "/emulatorjs/data/$f" "https://cdn.emulatorjs.org/latest/data/$f" \
-      || echo "[emulatorjs] WARN: could not fetch $f at build time; runtime will cache it on first use"; \
-    done && \
-    echo "stable" > /emulatorjs/data/version.txt
-
-# Pre-download ALL supported EmulatorJS cores (matches PlatformIdToCore in EmulatorController)
-# Each core needs a .js loader and a -wasm.data binary; use || true per-line so missing CDN files don't break the build.
-RUN mkdir -p /emulatorjs/data/cores && \
-    for CORE in nes snes n64 gb gbc gba nds vb \
-                segaMS segaMD segaGG segaSaturn sega32x segaCD \
-                psx psp \
-                atari2600 atari5200 atari7800 lynx jaguar \
-                arcade mame2003 3do pce; do \
-      curl -fsSL --retry 3 --retry-delay 2 --retry-connrefused --retry-all-errors -o "/emulatorjs/data/cores/${CORE}-wasm.data" \
-        "https://cdn.emulatorjs.org/latest/data/cores/${CORE}-wasm.data" 2>/dev/null || true; \
-      curl -fsSL --retry 3 --retry-delay 2 --retry-connrefused --retry-all-errors -o "/emulatorjs/data/cores/${CORE}.js" \
-        "https://cdn.emulatorjs.org/latest/data/cores/${CORE}.js" 2>/dev/null || true; \
-    done && \
-    echo "Core pre-download complete: $(ls /emulatorjs/data/cores/ | wc -l) files"
-
 # Stage: Download SteamPrefill (LanCache prefill tool, orchestrated at runtime).
 # Non-fatal: a GitHub-release outage must not break the image build; the LanCache
 # prefill feature simply reports "unavailable" until the binary is present.
@@ -165,9 +131,6 @@ COPY --from=frontend /src/_output/UI ./_output/UI
 # Copy CHANGELOG.md for the system/changelog API endpoint
 COPY CHANGELOG.md /app/CHANGELOG.md
 
-# Copy EmulatorJS assets (pre-downloaded during build)
-COPY --from=emulatorjs /emulatorjs/data /app/config/emulatorjs
-
 # Bundle the LanCache prefill tools (Steam / Battle.net / Epic). Each keeps its
 # session/state in ./Config next to the binary; the entrypoint symlinks those to
 # the persistent config volume.
@@ -199,6 +162,6 @@ EXPOSE 2727 2728
 ENV DOTNET_RUNNING_IN_CONTAINER=true
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:2727/api/v3/system/status > /dev/null || exit 1
+    CMD curl -fsS "http://127.0.0.1:${RETROARR_HTTP_PORT:-2727}/api/v3/system/status" > /dev/null || exit 1
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

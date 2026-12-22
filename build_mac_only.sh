@@ -116,6 +116,7 @@ cat > "${APP_NAME}.app/Contents/Info.plist" <<EOF
     <false/>
 </dict>
 </plist>
+EOF
 
 echo "=================================="
 echo "Fast Build Complete!"
