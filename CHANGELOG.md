@@ -1,3 +1,13 @@
+## v1.0.246 (2026-12-22)
+
+### Changes
+- fix: Switch USB helper crash when pyusb is missing (c1d340b)
+- fix: CI quality gate, version bump race, save state volumes, build fixes (cc903cd)
+- fix: api key retry, metadata/status race, comma lists, webhook clear (4e594da)
+- fix: settings save, webhook events, EmulatorJS install, shell injection (9839d94)
+- fix: folder names with dots, wrong-platform merge, cache invalidation (bd1becd)
+- fix: download errors, import failures, cleanup and webhook queuing (deeefd0)
+
 ## v1.0.245 (2026-12-09)
 
 ### Changes
