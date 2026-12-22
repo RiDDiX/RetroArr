@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 using Microsoft.AspNetCore.Mvc;
 using RetroArr.Api.V3.Auth;
 using RetroArr.Core.Configuration;
@@ -53,10 +52,7 @@ namespace RetroArr.Api.V3.SystemInfo
                 return Ok(new { status = "ok" });
             }
 
-            var assembly = Assembly.GetEntryAssembly();
-            var version = assembly?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-                          ?? assembly?.GetName().Version?.ToString()
-                          ?? "unknown";
+            var version = typeof(SystemController).Assembly.GetName().Version?.ToString(3) ?? "unknown";
 
             return Ok(new
             {

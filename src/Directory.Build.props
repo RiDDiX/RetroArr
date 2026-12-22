@@ -70,8 +70,10 @@
     <Company>RetroArr.app</Company>
     <Copyright>Copyright 2025-$([System.DateTime]::Now.ToString('yyyy')) RetroArr.app</Copyright>
     
-    <!-- Should be replaced by CI -->
-    <AssemblyVersion>1.0.0</AssemblyVersion>
+    <!-- package.json is the one place CI bumps -->
+    <PackageJson Condition="Exists('$(RetroArrRootDir)package.json')">$([System.IO.File]::ReadAllText('$(RetroArrRootDir)package.json'))</PackageJson>
+    <AssemblyVersion>$([System.Text.RegularExpressions.Regex]::Match($(PackageJson), `"version":\s*"(\d+\.\d+\.\d+)`).Groups[1].Value)</AssemblyVersion>
+    <AssemblyVersion Condition="'$(AssemblyVersion)' == ''">1.0.0</AssemblyVersion>
     <AssemblyConfiguration>$(Configuration)-dev</AssemblyConfiguration>
     <NeutralLanguage>en</NeutralLanguage>
 

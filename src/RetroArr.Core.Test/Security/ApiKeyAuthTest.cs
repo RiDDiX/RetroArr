@@ -303,6 +303,19 @@ namespace RetroArr.Core.Test.Security
         }
 
         [Test]
+        public void Status_Authenticated_ReportsThePackageJsonVersion()
+        {
+            var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+            while (dir != null && !File.Exists(Path.Combine(dir.FullName, "package.json"))) dir = dir.Parent;
+            using var package = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(dir!.FullName, "package.json")));
+
+            var context = Request("/api/v3/system/status", "192.168.1.50");
+            context.Items[ApiKeyAuthMiddleware.AuthenticatedItem] = true;
+            var json = System.Text.Json.JsonSerializer.Serialize(((OkObjectResult)Controller(context).GetStatus()).Value);
+            Assert.That(json, Does.Contain($"\"version\":\"{package.RootElement.GetProperty("version").GetString()}\""));
+        }
+
+        [Test]
         public void Bootstrap_OnlyForTheSocketPeer_NotTheForwardedAddress()
         {
             var forged = Request("/api/v3/system/apikey/bootstrap", "172.17.0.1");

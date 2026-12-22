@@ -87,8 +87,9 @@ COPY src/RetroArr.UsbHelper/*.csproj RetroArr.UsbHelper/
 RUN --mount=type=cache,target=/root/.nuget/packages \
     dotnet restore RetroArr.Host/RetroArr.Host.csproj
 
-# Copy everything else
+# Copy everything else (package.json carries the version)
 COPY src/ ./
+COPY package.json ./
 
 # Inject ScreenScraper dev credentials at build time (replaced via GitHub Secrets)
 ARG SCREENSCRAPER_DEVID=""
