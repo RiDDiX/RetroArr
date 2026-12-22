@@ -1,3 +1,8 @@
+## v1.0.248 (2026-12-22)
+
+### Changes
+- ci: start release workflow for version tags (1f091cc)
+
 ## v1.0.247 (2026-12-22)
 
 ### Changes
