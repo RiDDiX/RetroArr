@@ -409,6 +409,23 @@ const GameDetails: React.FC = () => {
     }
   };
 
+  const handleLinuxExport = async (kind: 'lutris' | 'steam-shortcut' | 'desktop-entry', extension: string) => {
+    if (!game) return;
+    setShowLinuxExport(false);
+    try {
+      // Fetched, not opened: a plain link can't send the API key header
+      const res = await apiClient.get(`/linux/export/${kind}/${game.id}`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data as Blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${game.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'game'}.${extension}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setNotification({ message: `${t('exportFailed')}: ${getErrorMessage(err)}`, type: 'error' });
+    }
+  };
+
   const handleDownloadFile = async (relativePath: string) => {
     // a plain link can't send the API key header, so ask for a signed one
     let url: string;
@@ -459,7 +476,7 @@ const GameDetails: React.FC = () => {
       setPatchesFolder(res.data.path || patchesFolder);
     } catch (err) {
       console.error('Error creating patches folder:', err);
-      setNotification({ message: 'Failed to create patches folder', type: 'error' });
+      setNotification({ message: getErrorMessage(err, 'Failed to create patches folder'), type: 'error' });
     } finally {
       setCreatingPatchesFolder(false);
     }
@@ -1152,19 +1169,19 @@ const GameDetails: React.FC = () => {
                   }}>
                     <button
                       style={{ display: 'block', width: '100%', padding: '8px 16px', background: 'none', border: 'none', color: 'var(--ctp-text)', cursor: 'pointer', textAlign: 'left', fontSize: '13px' }}
-                      onClick={() => { window.open(`/api/v3/linux/export/lutris/${game.id}`, '_blank'); setShowLinuxExport(false); }}
+                      onClick={() => handleLinuxExport('lutris', 'yaml')}
                     >
                       Lutris Installer YAML
                     </button>
                     <button
                       style={{ display: 'block', width: '100%', padding: '8px 16px', background: 'none', border: 'none', color: 'var(--ctp-text)', cursor: 'pointer', textAlign: 'left', fontSize: '13px' }}
-                      onClick={() => { window.open(`/api/v3/linux/export/steam-shortcut/${game.id}`, '_blank'); setShowLinuxExport(false); }}
+                      onClick={() => handleLinuxExport('steam-shortcut', 'json')}
                     >
                       Steam Shortcut (Deck)
                     </button>
                     <button
                       style={{ display: 'block', width: '100%', padding: '8px 16px', background: 'none', border: 'none', color: 'var(--ctp-text)', cursor: 'pointer', textAlign: 'left', fontSize: '13px' }}
-                      onClick={() => { window.open(`/api/v3/linux/export/desktop-entry/${game.id}`, '_blank'); setShowLinuxExport(false); }}
+                      onClick={() => handleLinuxExport('desktop-entry', 'desktop')}
                     >
                       .desktop Launcher
                     </button>

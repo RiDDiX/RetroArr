@@ -73,6 +73,22 @@ const getErrorMessage = e => (e && e.response && e.response.data && e.response.d
     assert(calls.length === 0, `a tick still waiting at unmount must not reload the page, got ${calls.join()}`);
   }
 
+  // ---- Library: the rescan and ProtonDB polls outlive a filter change, so they reload through the ref ----
+  for (const [name, status] of [['startRescanPolling', { isRescanning: false }], ['startProtonPolling', { isRefreshing: false }]]) {
+    const poll = pick(library, new RegExp(`const ${name} = useCallback\\((\\(\\) => \\{[\\s\\S]*?\\n {2}\\}), \\[`), name);
+    const calls = [];
+    let tick;
+    vm.runInNewContext(callable(poll), {
+      rescanPollRef: { current: null }, protonPollRef: { current: null },
+      setInterval: fn => { tick = fn; return 1; }, clearInterval: () => {}, stopProtonPolling: () => {},
+      mediaApi: { getMetadataRescanStatus: async () => ({ data: status }) }, apiClient: { get: async () => ({ data: status }) },
+      setRescanStatus: () => {}, setMetadataRescanning: () => {}, setProtonRefreshStatus: () => {}, setProtonRefreshing: () => {},
+      loadPagedGamesRef: { current: () => calls.push('paged') }, loadPagedGames: () => calls.push('stale paged'), loadPlatformCounts: () => {},
+    });
+    await tick();
+    assert(calls.join() === 'paged', `${name} must reload with the current filters, got ${calls.join()}`);
+  }
+
   // ---- ProgressHubBridge: scanFinished is followed by libraryUpdated, so only that one reloads the pages ----
   {
     const effect = pick(read('components', 'ProgressHubBridge.tsx'), /useEffect\((\(\) => \{[\s\S]*?\n {2}\}), \[\]\);/, 'bridge effect');
@@ -152,6 +168,48 @@ const getErrorMessage = e => (e && e.response && e.response.data && e.response.d
     assert(refreshed.join() === 'unmapped,counts', `the mapping is saved before the import is refused, so the lists must refresh, got ${refreshed.join()}`);
     assert(status.includes("{ timeout: 0 }") && status.includes('{fileError && <div className="modal-value small" style={{ color: \'var(--ctp-red)\' }}>{t(\'error\')}: {fileError}</div>}\n            <div className="modal-actions">'),
       'the import has no timeout and the map dialog shows its error');
+  }
+
+  // ---- Status: a slow answer to an older history search must not replace the newer one ----
+  {
+    const status = read('pages', 'Status.tsx');
+    const fetchHistory = pick(status, /const fetchHistory = useCallback\((\(\) => \{[\s\S]*?\n {2}\}), \[/, 'fetchHistory');
+    const answers = [];
+    let shown;
+    const s = run([`const fetchHistory = ${fetchHistory};`], 'fetchHistory', {
+      historyRequest: { current: 0 }, URLSearchParams, API_BASE: '',
+      historyQuery: 'z', historyPlatform: '', historyState: '', historySort: 'importedAt', historySortDesc: true, historyPage: 1,
+      apiClient: { get: () => new Promise(r => answers.push(r)) }, setHistory: v => { shown = v; }, setHistoryTotalPages: () => {},
+    });
+    s.fetchHistory();
+    s.fetchHistory();
+    answers[1]({ data: { items: ['newer'] } });
+    answers[0]({ data: { items: ['older'] } });
+    await new Promise(r => setImmediate(r));
+    assert(shown.join() === 'newer', `the latest history search wins, got ${shown.join()}`);
+    assert(/setTimeout\(fetchHistory, \d+\)/.test(status), 'the history search waits for a pause in typing');
+  }
+
+  // ---- GameDetails: the Linux exports go through apiClient, a plain link has no API key ----
+  {
+    const details = read('pages', 'GameDetails.tsx');
+    assert(!details.includes('window.open(`/api/'), 'no API URL may be opened directly');
+    const link = { click() { this.clicked = true; } };
+    const shown = [];
+    let answerWith = async () => ({ data: 'blob' });
+    const calls = [];
+    const s = run([pick(details, /const handleLinuxExport = async [\s\S]*?\n {2}\};/, 'handleLinuxExport')], 'handleLinuxExport', {
+      game: { id: 7, title: 'Pokémon: Red & Blue!' }, setShowLinuxExport: () => {},
+      apiClient: { get: (url, options) => { calls.push([url, options.responseType]); return answerWith(); } },
+      URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }, document: { createElement: () => link },
+      setNotification: n => shown.push(n), t: k => k, getErrorMessage,
+    });
+    await s.handleLinuxExport('desktop-entry', 'desktop');
+    assert(calls[0].join() === '/linux/export/desktop-entry/7,blob', `wrong export request ${calls[0].join()}`);
+    assert(link.clicked && link.download === 'pokémon-red-blue.desktop' && shown.length === 0, `the export must be saved, got ${link.download}`);
+    answerWith = async () => { throw answer('no'); };
+    await s.handleLinuxExport('lutris', 'yaml');
+    assert(shown[0].type === 'error', 'a failed export must be shown');
   }
 
   // ---- Explicit long actions get the long timeout ----

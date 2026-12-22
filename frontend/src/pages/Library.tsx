@@ -562,7 +562,7 @@ const Library: React.FC = () => {
           if (rescanPollRef.current) clearInterval(rescanPollRef.current);
           rescanPollRef.current = null;
           setMetadataRescanning(false);
-          loadPagedGames();
+          loadPagedGamesRef.current();
           loadPlatformCounts();
         }
       } catch {
@@ -622,7 +622,7 @@ const Library: React.FC = () => {
         if (!res.data.isRefreshing) {
           stopProtonPolling();
           setProtonRefreshing(false);
-          loadPagedGames();
+          loadPagedGamesRef.current();
         }
       } catch {
         stopProtonPolling();

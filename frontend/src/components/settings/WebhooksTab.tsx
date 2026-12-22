@@ -125,7 +125,8 @@ const WebhooksTab: React.FC<Props> = ({ t }) => {
         method: form.method,
         events: form.events,
         enabled: form.enabled,
-        payloadTemplate: form.payloadTemplate.trim() || null,
+        // "" clears a stored template, null would keep it
+        payloadTemplate: form.payloadTemplate.trim(),
       };
       if (editing && form.id) {
         await apiClient.put(`/webhook/${form.id}`, payload);
@@ -178,6 +179,7 @@ const WebhooksTab: React.FC<Props> = ({ t }) => {
   const editRow = async (w: WebhookDto) => {
     // GET-by-id returns the full record including payloadTemplate, the list
     // endpoint omits it to keep the table light.
+    setError(null);
     try {
       const resp = await apiClient.get<WebhookDto & { payloadTemplate?: string | null }>(`/webhook/${w.id}`);
       setForm({
@@ -189,18 +191,11 @@ const WebhooksTab: React.FC<Props> = ({ t }) => {
         enabled: resp.data.enabled,
         payloadTemplate: resp.data.payloadTemplate || '',
       });
-    } catch {
-      setForm({
-        id: w.id,
-        name: w.name,
-        url: w.url,
-        method: w.method || 'POST',
-        events: w.events,
-        enabled: w.enabled,
-        payloadTemplate: '',
-      });
+      setEditing(true);
+    } catch (e) {
+      // No form without the template: saving it would clear the stored one
+      setError(getErrorMessage(e, 'Failed to load webhook'));
     }
-    setEditing(true);
   };
 
   return (

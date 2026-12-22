@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import apiClient, { getErrorMessage, isAxiosError, isConflict } from '../../api/client';
 import FolderExplorerModal from '../FolderExplorerModal';
+import CommaListInput from '../ui/CommaListInput';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faFolderOpen, faSync, faSearch } from '@fortawesome/free-solid-svg-icons';
 
@@ -230,8 +231,8 @@ const MediaTab: React.FC<MediaTabProps> = ({ language, t }) => {
     try {
       // Walks the whole library and merges duplicates: minutes on a large one
       const res = await apiClient.post('/media/heal-platforms', null, { timeout: 600000 });
-      const { healed = 0, dupesDropped = 0 } = res.data || {};
-      alert(`${t('healPlatformsDone') || 'Heal done.'} healed: ${healed}, dropped: ${dupesDropped}`);
+      const { healed = 0, dupesDropped = 0, mergedDuplicates = 0 } = res.data || {};
+      alert(`${t('healPlatformsDone') || 'Heal done.'} healed: ${healed}, dropped: ${dupesDropped}, merged: ${mergedDuplicates}`);
       window.dispatchEvent(new Event('LIBRARY_UPDATED_EVENT'));
     } catch (error: unknown) {
       alert(`${t('error')}: ${getErrorMessage(error)}`);
@@ -615,7 +616,7 @@ const MediaTab: React.FC<MediaTabProps> = ({ language, t }) => {
           </div>
           <div className="form-group">
             <label htmlFor="unwanted-extensions">{t('unwantedExtensions')}</label>
-            <input type="text" id="unwanted-extensions" value={postDownloadSettings.unwantedExtensions?.join(', ') || ''} onChange={(e) => setPostDownloadSettings({ ...postDownloadSettings, unwantedExtensions: e.target.value.split(',').map(s => s.trim()) })} placeholder=".txt, .nfo, .url" />
+            <CommaListInput id="unwanted-extensions" value={postDownloadSettings.unwantedExtensions ?? []} onChange={(unwantedExtensions) => setPostDownloadSettings({ ...postDownloadSettings, unwantedExtensions })} placeholder=".txt, .nfo, .url" />
           </div>
           <div className="button-group">
             <button type="submit" className="btn-primary">{t('savePostDownload')}</button>

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { monitorApi, getErrorMessage, type MonitorSettings } from '../../api/client';
+import CommaListInput from '../ui/CommaListInput';
 
 interface Props {
   language: string;
@@ -73,10 +74,8 @@ const MonitorSettingsTab: React.FC<Props> = ({ t }) => {
     if (Number.isFinite(v)) setSettings(prev => ({ ...prev, [key]: v } as MonitorSettings));
   };
 
-  const csv = (key: 'verifiedSources' | 'trustedReleaseGroups' | 'hackPatchTokens') => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const list = e.target.value.split(',').map(s => s.trim()).filter(s => s.length > 0);
+  const csv = (key: 'verifiedSources' | 'trustedReleaseGroups' | 'hackPatchTokens') => (list: string[]) =>
     setSettings(prev => ({ ...prev, [key]: list }));
-  };
 
   if (loading) {
     return <div className="settings-section">{t('loading')}</div>;
@@ -190,18 +189,18 @@ const MonitorSettingsTab: React.FC<Props> = ({ t }) => {
 
       <div className="form-group">
         <label>{t('monitorSettingsVerifiedSources')}</label>
-        <input type="text" value={settings.verifiedSources.join(', ')} onChange={csv('verifiedSources')} disabled={saving} />
+        <CommaListInput value={settings.verifiedSources} onChange={csv('verifiedSources')} disabled={saving} />
         <small className="settings-hint">{t('monitorSettingsVerifiedSourcesHint')}</small>
       </div>
 
       <div className="form-group">
         <label>{t('monitorSettingsTrustedGroups')}</label>
-        <input type="text" value={settings.trustedReleaseGroups.join(', ')} onChange={csv('trustedReleaseGroups')} disabled={saving} />
+        <CommaListInput value={settings.trustedReleaseGroups} onChange={csv('trustedReleaseGroups')} disabled={saving} />
       </div>
 
       <div className="form-group">
         <label>{t('monitorSettingsHackTokens')}</label>
-        <input type="text" value={settings.hackPatchTokens.join(', ')} onChange={csv('hackPatchTokens')} disabled={saving} />
+        <CommaListInput value={settings.hackPatchTokens} onChange={csv('hackPatchTokens')} disabled={saving} />
       </div>
 
       <div className="form-group">

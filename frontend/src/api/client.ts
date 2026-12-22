@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const API_KEY_STORAGE = 'RetroArr_api_key';
-let _apiKey: string | null = typeof localStorage !== 'undefined' ? localStorage.getItem(API_KEY_STORAGE) : null;
+let _apiKey: string | null = storedApiKey();
 let _bootstrapPromise: Promise<string | null> | null = null;
 
 const apiClient = axios.create({
@@ -11,6 +11,11 @@ const apiClient = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+function storedApiKey(): string | null {
+  try { return typeof localStorage !== 'undefined' ? localStorage.getItem(API_KEY_STORAGE) : null; }
+  catch { return null; }
+}
 
 export function getApiKey(): string | null {
   return _apiKey;
@@ -35,24 +40,38 @@ export function setApiKey(key: string | null) {
   }
 }
 
-async function bootstrapApiKey(): Promise<string | null> {
-  if (_apiKey) return _apiKey;
-  if (_bootstrapPromise) return _bootstrapPromise;
-  _bootstrapPromise = (async () => {
-    try {
-      const resp = await axios.get<{ apiKey: string }>('/api/v3/system/apikey/bootstrap');
-      if (resp.data?.apiKey) {
-        setApiKey(resp.data.apiKey);
-        return resp.data.apiKey;
+// The key in use, unless it is the one the server just refused. Another tab may have stored a newer one.
+function usableApiKey(refused: string | null): string | null {
+  if (_apiKey && _apiKey !== refused) return _apiKey;
+  const stored = storedApiKey();
+  if (!stored || stored === refused) return null;
+  setApiKey(stored);
+  return stored;
+}
+
+// With `refused`, the key the server answered 401 to: it is replaced, or dropped when there is no other
+async function bootstrapApiKey(refused: string | null = null): Promise<string | null> {
+  const usable = usableApiKey(refused);
+  if (usable) return usable;
+  if (!_bootstrapPromise) {
+    _bootstrapPromise = (async () => {
+      try {
+        const resp = await axios.get<{ apiKey: string }>('/api/v3/system/apikey/bootstrap');
+        return resp.data?.apiKey || null;
+      } catch {
+        // Non-loopback - user must paste the key manually in settings.
+        return null;
+      } finally {
+        _bootstrapPromise = null;
       }
-    } catch {
-      // Non-loopback - user must paste the key manually in settings.
-    } finally {
-      _bootstrapPromise = null;
-    }
-    return null;
-  })();
-  return _bootstrapPromise;
+    })();
+  }
+  const fresh = await _bootstrapPromise;
+  // A key pasted while this waited wins
+  const pasted = usableApiKey(refused);
+  if (pasted) return pasted;
+  setApiKey(fresh);
+  return fresh;
 }
 
 // Eagerly try to bootstrap so the first real request has the header ready.
@@ -77,7 +96,9 @@ apiClient.interceptors.response.use(
     if (error?.response?.status === 401) {
       const retried = error.config?.__retriedApiKey;
       if (!retried) {
-        const fresh = await bootstrapApiKey();
+        // A login proxy in front answers 401 too; only the server's own refusal costs the key
+        const byServer = error.response.headers?.['www-authenticate'] === 'ApiKey';
+        const fresh = await bootstrapApiKey(byServer ? error.config?.headers?.['X-Api-Key'] : null);
         if (fresh && error.config) {
           error.config.__retriedApiKey = true;
           error.config.headers = error.config.headers || {};
@@ -249,24 +270,6 @@ export interface DashboardStats {
   statusStats: { status: string; count: number }[];
 }
 
-export interface DownloadClient {
-  id?: number;
-  name: string;
-  implementation: string;
-  host: string;
-  port: number;
-  username?: string;
-  password?: string;
-  category?: string;
-  urlBase?: string;
-  apiKey?: string;
-  enable: boolean;
-  useSsl: boolean;
-  priority: number;
-  remotePathMapping?: string;
-  localPathMapping?: string;
-}
-
 export interface ScanStatus {
   isScanning: boolean;
   lastGameFound?: string;
@@ -401,13 +404,6 @@ export interface PostDownloadSettings {
   unwantedExtensions: string[];
 }
 
-export interface HydraSource {
-  id?: number;
-  name: string;
-  url: string;
-  enabled: boolean;
-}
-
 export interface DatabaseConfig {
   type: string;
   sqlitePath?: string;
@@ -440,6 +436,7 @@ export interface MigrationResult {
   backupPath?: string;
   rowCounts?: Record<string, { source: number; target: number }>;
   restartRequired?: boolean;
+  restarting?: boolean;
 }
 
 export interface PlatformMismatch {
@@ -631,12 +628,6 @@ export const mediaApi = {
   cancelMetadataRescan: () => apiClient.post('/media/metadata/rescan/cancel'),
 };
 
-// -- Search --
-export const searchApi = {
-  getPlatforms: () => apiClient.get('/search/platforms'),
-  testConnection: (type: string, settings: unknown) => apiClient.post('/search/test', { type, ...settings as Record<string, unknown> }),
-};
-
 // -- Settings --
 export const settingsApi = {
   getIgdb: () => apiClient.get<IgdbSettings>('/settings/igdb'),
@@ -699,15 +690,6 @@ export const settingsApi = {
   saveProxy: (config: ProxyConfig) => apiClient.post('/settings/proxy', config),
 };
 
-// -- Download Clients --
-export const downloadClientsApi = {
-  getAll: () => apiClient.get<DownloadClient[]>('/downloadclient'),
-  add: (client: Partial<DownloadClient>) => apiClient.post('/downloadclient', client),
-  update: (id: number, client: Partial<DownloadClient>) => apiClient.put(`/downloadclient/${id}`, client),
-  delete: (id: number) => apiClient.delete(`/downloadclient/${id}`),
-  test: (client: Partial<DownloadClient>) => apiClient.post('/downloadclient/test', client),
-};
-
 // -- Collections --
 export const collectionsApi = {
   getAll: () => apiClient.get<Collection[]>('/collection'),
@@ -724,12 +706,6 @@ export const reviewsApi = {
   setStatus: (gameId: number, status: string) => apiClient.post(`/review/game/${gameId}`, { completionStatus: status }),
   setNotes: (gameId: number, notes: string) => apiClient.post(`/review/game/${gameId}`, { notes }),
   toggleFavorite: (gameId: number) => apiClient.post(`/review/game/${gameId}/favorite`),
-};
-
-// -- Tags --
-export const tagsApi = {
-  addToGame: (gameId: number, tagId: number, tagName: string) => apiClient.post(`/tag/game/${gameId}`, { tagId, tagName }),
-  removeFromGame: (gameId: number, tagId: number) => apiClient.delete(`/tag/game/${gameId}/${tagId}`),
 };
 
 export interface CoreMapping {
@@ -766,60 +742,12 @@ export const emulatorApi = {
   getCoreMapping: () => apiClient.get<CoreMapping[]>('/emulator/cores/mapping'),
 };
 
-// -- Hydra Sources --
-export const hydraApi = {
-  getAll: () => apiClient.get<HydraSource[]>('/hydra'),
-  create: (source: Partial<HydraSource>) => apiClient.post('/hydra', source),
-  update: (id: number, source: Partial<HydraSource>) => apiClient.put(`/hydra/${id}`, source),
-  delete: (id: number) => apiClient.delete(`/hydra/${id}`),
-};
-
 // -- Steam Profile/Social --
 export const steamApi = {
   getProfile: () => apiClient.get('/steam/profile'),
   getStats: () => apiClient.get('/steam/stats'),
   getRecent: () => apiClient.get('/steam/recent'),
   getFriends: () => apiClient.get('/steam/friends'),
-};
-
-// -- GOG --
-export const gogApi = {
-  getStatus: () => apiClient.get('/gog/status'),
-  getSettings: () => apiClient.get('/gog/settings'),
-  saveSettings: (settings: unknown) => apiClient.post('/gog/settings', settings),
-  getAuthUrl: () => apiClient.get<{ url: string }>('/gog/auth/url'),
-  submitAuthCode: (code: string) => apiClient.post('/gog/auth/code', { code }),
-  sync: () => apiClient.post('/gog/sync', null, { timeout: 600000 }),
-  getDownloads: (gogId: string) => apiClient.get(`/settings/gog/downloads/${gogId}`),
-};
-
-// -- Epic --
-export const epicApi = {
-  getSettings: () => apiClient.get('/epic/settings'),
-  getAuthUrl: () => apiClient.get<{ url: string }>('/epic/auth/url'),
-  submitAuthCode: (code: string) => apiClient.post('/epic/auth/code', { code }),
-  sync: () => apiClient.post('/epic/sync', null, { timeout: 600000 }),
-  disconnect: () => apiClient.delete('/epic/settings'),
-  getFreeGames: (params?: { country?: string; locale?: string }) => apiClient.get<EpicFreeGame[]>('/epic/free-games', { params }),
-};
-
-// -- Debug --
-export const debugApi = {
-  getLogs: (params?: { level?: string; limit?: number }) => apiClient.get('/debug/logs', { params }),
-  clearLogs: () => apiClient.delete('/debug/logs'),
-  getScanProgress: () => apiClient.get('/debug/scan-progress'),
-};
-
-// -- Switch USB --
-export const switchApi = {
-  getDevices: () => apiClient.get('/nsw/devices'),
-  install: (filePath: string, device: string) => apiClient.post('/nsw/install', { filePath, device }),
-  getProgress: () => apiClient.get('/nsw/progress'),
-};
-
-// -- Filesystem --
-export const filesystemApi = {
-  browse: (path: string) => apiClient.get(`/filesystem`, { params: { path } }),
 };
 
 // -- Metadata Review --

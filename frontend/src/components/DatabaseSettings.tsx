@@ -128,7 +128,8 @@ const DatabaseSettings: React.FC<DatabaseSettingsProps> = () => {
     const handleMigrate = async () => {
         const msg = 'This will migrate all data from SQLite to the target database. ' +
             'A backup of your SQLite database will be created automatically. ' +
-            'Do not close the application during migration. Continue?';
+            'Do not close the application during migration. ' +
+            `${t('migrateRestartNote')} Continue?`;
         if (!window.confirm(msg)) return;
         
         setMigrating(true);
@@ -615,6 +616,7 @@ const DatabaseSettings: React.FC<DatabaseSettingsProps> = () => {
                         <span>
                             Migration will copy all data to the target database. A SQLite backup is created automatically.
                             Do not stop the application during migration. You can revert by switching back to SQLite in settings.
+                            {' '}{t('migrateRestartNote')}
                         </span>
                     </div>
                     <button 

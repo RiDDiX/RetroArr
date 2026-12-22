@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { metadataReviewApi, MetadataReviewItem, MatchCandidate, getErrorMessage } from '../api/client';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faSearch, faCheck, faForward, faTimes, faSpinner, faFilter, faExclamationTriangle, faGamepad, faFolder } from '@fortawesome/free-solid-svg-icons';
@@ -44,32 +44,34 @@ const MetadataReview: React.FC = () => {
     setError(null);
   };
 
-  const openReview = async (item: MetadataReviewItem) => {
-    setSelectedGame(item);
-    setCandidates([]);
+  // Only the latest request's answer is shown: an older one may belong to another game
+  const candidateRequest = useRef(0);
+  const loadCandidates = async (gameId: number, search: string | undefined, failed: string) => {
+    const request = ++candidateRequest.current;
     setCandidatesLoading(true);
-    setSearchOverride('');
     try {
-      const response = await metadataReviewApi.getCandidates(item.gameId);
-      setCandidates(response.data);
+      const response = await metadataReviewApi.getCandidates(gameId, search);
+      if (request === candidateRequest.current) setCandidates(response.data);
     } catch (err: unknown) {
-      setError(getErrorMessage(err, 'Failed to load candidates'));
+      if (request === candidateRequest.current) setError(getErrorMessage(err, failed));
     } finally {
-      setCandidatesLoading(false);
+      if (request === candidateRequest.current) setCandidatesLoading(false);
     }
   };
 
-  const searchAgain = async () => {
+  // A closed dialog waits for no answer
+  useEffect(() => { if (!selectedGame) candidateRequest.current++; }, [selectedGame]);
+
+  const openReview = (item: MetadataReviewItem) => {
+    setSelectedGame(item);
+    setCandidates([]);
+    setSearchOverride('');
+    loadCandidates(item.gameId, undefined, 'Failed to load candidates');
+  };
+
+  const searchAgain = () => {
     if (!selectedGame || !searchOverride.trim()) return;
-    setCandidatesLoading(true);
-    try {
-      const response = await metadataReviewApi.getCandidates(selectedGame.gameId, searchOverride.trim());
-      setCandidates(response.data);
-    } catch (err: unknown) {
-      setError(getErrorMessage(err, 'Search failed'));
-    } finally {
-      setCandidatesLoading(false);
-    }
+    loadCandidates(selectedGame.gameId, searchOverride.trim(), 'Search failed');
   };
 
   const confirmMatch = async (candidate: MatchCandidate) => {

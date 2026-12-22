@@ -354,8 +354,10 @@ const Status: React.FC = () => {
     };
   }, [activeTab]);
 
-  // History fetch
+  // History fetch. Only the latest request's answer is shown: an older, slower one would overwrite it.
+  const historyRequest = useRef(0);
   const fetchHistory = useCallback(() => {
+    const request = ++historyRequest.current;
     const params = new URLSearchParams();
     if (historyQuery) params.set('query', historyQuery);
     if (historyPlatform) params.set('platform', historyPlatform);
@@ -368,6 +370,7 @@ const Status: React.FC = () => {
     apiClient.get(`${API_BASE}/history?${params}`)
       .then(r => r.data)
       .then(data => {
+        if (request !== historyRequest.current) return;
         setHistory(data.items || []);
         setHistoryTotalPages(data.totalPages || 1);
       })
@@ -375,7 +378,10 @@ const Status: React.FC = () => {
   }, [historyQuery, historyPlatform, historyState, historySort, historySortDesc, historyPage]);
 
   useEffect(() => {
-    if (activeTab === 'history') fetchHistory();
+    if (activeTab !== 'history') return;
+    // One request once typing pauses, not one per key
+    const timer = setTimeout(fetchHistory, 250);
+    return () => clearTimeout(timer);
   }, [activeTab, fetchHistory]);
 
   // Failed fetch

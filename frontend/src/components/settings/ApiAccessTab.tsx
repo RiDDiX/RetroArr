@@ -21,7 +21,10 @@ const ApiAccessTab: React.FC<Props> = ({ t }) => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setCurrent(getApiKey());
+    const sync = () => setCurrent(getApiKey());
+    sync();
+    window.addEventListener('RetroArr_apiKey_changed', sync);
+    return () => window.removeEventListener('RetroArr_apiKey_changed', sync);
   }, []);
 
   // When we don't have a key yet the whole "Current key" panel is useless.

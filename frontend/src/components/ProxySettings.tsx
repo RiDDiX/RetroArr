@@ -3,6 +3,7 @@ import { settingsApi, getErrorMessage, ProxyConfig } from '../api/client';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCheckCircle, faExclamationTriangle } from '@fortawesome/free-solid-svg-icons';
 import { useTranslation } from '../i18n/translations';
+import CommaListInput from './ui/CommaListInput';
 
 const ProxySettings: React.FC = () => {
     const { t: translate } = useTranslation();
@@ -146,13 +147,9 @@ const ProxySettings: React.FC = () => {
 
             <div className="form-group">
                 <label>{t('proxyBypassList')}</label>
-                <input
-                    type="text"
-                    value={config.bypassList.join(', ')}
-                    onChange={(e) => setConfig({
-                        ...config,
-                        bypassList: e.target.value.split(',').map(s => s.trim()).filter(s => s.length > 0),
-                    })}
+                <CommaListInput
+                    value={config.bypassList}
+                    onChange={(bypassList) => setConfig({ ...config, bypassList })}
                     placeholder={t('proxyBypassPlaceholder')}
                     disabled={!config.enabled}
                 />

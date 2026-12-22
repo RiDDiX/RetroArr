@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { settingsApi } from '../../api/client';
+import CommaListInput from '../ui/CommaListInput';
 
 interface LoggingSettings {
   enabled: boolean;
@@ -219,11 +220,10 @@ const LoggingTab: React.FC<Props> = ({ t }) => {
 
       <div className="form-group">
         <label htmlFor="redact-headers">Redacted Headers</label>
-        <input
+        <CommaListInput
           id="redact-headers"
-          type="text"
-          value={settings.redactHeaders.join(', ')}
-          onChange={(e) => setSettings({ ...settings, redactHeaders: e.target.value.split(',').map(h => h.trim()).filter(Boolean) })}
+          value={settings.redactHeaders}
+          onChange={(redactHeaders) => setSettings({ ...settings, redactHeaders })}
         />
         <small className="form-hint">Comma-separated list of HTTP headers to redact.</small>
       </div>

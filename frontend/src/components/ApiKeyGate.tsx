@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
+import axios from 'axios';
 import { getApiKey, setApiKey, getErrorMessage } from '../api/client';
-import apiClient from '../api/client';
 import { useTranslation } from '../i18n/translations';
 import Modal from './ui/Modal';
 
 // Shown automatically on first launch when bootstrap couldn't reach the
 // server over loopback (e.g. user opens the LAN URL in a browser). Lets
 // the user paste the key without hunting through Settings -> API Access.
+// Also shown later, when the server refuses the stored key (rotated elsewhere).
 //
 // The bootstrap call at module-load time in api/client.ts may still be in
 // flight on mount, so we wait a short grace period before deciding the
@@ -21,21 +22,10 @@ const ApiKeyGate: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Already have a key on mount? Nothing to do.
-    if (getApiKey()) return;
-
-    const decideTimer = window.setTimeout(() => {
-      if (!getApiKey()) setShow(true);
-    }, BOOTSTRAP_GRACE_MS);
-
     // Hide the modal if a key arrives via bootstrap, manual paste in
-    // settings, or anywhere else.
-    const onKeyChange = () => {
-      if (getApiKey()) {
-        setShow(false);
-        window.clearTimeout(decideTimer);
-      }
-    };
+    // settings, or anywhere else; show it when the key was dropped.
+    const onKeyChange = () => setShow(!getApiKey());
+    const decideTimer = window.setTimeout(onKeyChange, BOOTSTRAP_GRACE_MS);
     window.addEventListener('RetroArr_apiKey_changed', onKeyChange);
 
     return () => {
@@ -52,8 +42,9 @@ const ApiKeyGate: React.FC = () => {
     try {
       // Verify the key works before persisting it, otherwise the gate
       // happily closes and the user thinks they're set when every
-      // subsequent request will 401.
-      await apiClient.get('/system/status', { headers: { 'X-Api-Key': trimmed }, timeout: 8000 });
+      // subsequent request will 401. Plain axios: apiClient would answer
+      // a refused key with a bootstrapped one and report success.
+      await axios.get('/api/v3/system/status', { headers: { 'X-Api-Key': trimmed }, timeout: 8000 });
       setApiKey(trimmed); // fires RetroArr_apiKey_changed -> hub reconnect + this modal closes
       setManualKey('');
     } catch (e) {
