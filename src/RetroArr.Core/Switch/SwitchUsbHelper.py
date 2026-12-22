@@ -1,4 +1,7 @@
 #!/usr/bin/python3
+import json
+import sys
+
 try:
     import usb.core
     import usb.util
@@ -7,9 +10,7 @@ except ImportError as e:
     sys.exit(1)
 
 import struct
-import sys
 import time
-import json
 import argparse
 import os
 
