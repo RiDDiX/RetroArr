@@ -242,6 +242,12 @@ jobs:
           echo "::error::Could not push the version bump"
           exit 1
 
+      # Tags pushed with GITHUB_TOKEN never trigger release.yml, a dispatch does
+      - name: Start release build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run release.yml --ref "v${{ steps.version.outputs.new_version }}"
+
       - name: Build Summary
         run: |
           echo "## Build Complete" >> $GITHUB_STEP_SUMMARY
