@@ -97,7 +97,7 @@ namespace RetroArr.Core.Wishlist
                     if (quote != null) quotes[appId] = quote;
                 }
             }
-            catch (TaskCanceledException) { throw; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 _logger.Warn($"[SteamPriceClient] batch fetch failed: {ex.Message}");

@@ -11,6 +11,7 @@ using RetroArr.Core.Indexers;
 using RetroArr.Core.Games;
 using RetroArr.Core.Search;
 using System.Diagnostics.CodeAnalysis;
+using static RetroArr.Api.V3.Settings.SecretMask;
 
 namespace RetroArr.Api.V3.Search
 {
@@ -332,13 +333,11 @@ namespace RetroArr.Api.V3.Search
             try
             {
                 // Resolve masked API key from saved config
-                var apiKey = request.ApiKey;
-                if (IsMaskedOrEmpty(apiKey))
-                {
-                    apiKey = request.Type == "jackett"
-                        ? _configurationService.LoadJackettSettings().ApiKey
-                        : _configurationService.LoadProwlarrSettings().ApiKey;
-                }
+                var jackett = _configurationService.LoadJackettSettings();
+                var prowlarr = _configurationService.LoadProwlarrSettings();
+                var (storedUrl, storedKey) = request.Type == "jackett" ? (jackett.Url, jackett.ApiKey) : (prowlarr.Url, prowlarr.ApiKey);
+                if (!TryFillIn(request.ApiKey, storedKey, SameServer(request.Url, storedUrl), out var apiKey))
+                    return BadRequest(new { connected = false, message = "The address changed, re-enter the API key." });
 
                 if (request.Type == "jackett")
                 {
@@ -366,13 +365,6 @@ namespace RetroArr.Api.V3.Search
                     message = $"Connection error: {ex.Message}" 
                 });
             }
-        }
-
-        private const string MaskedPlaceholder = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
-
-        private static bool IsMaskedOrEmpty(string? value)
-        {
-            return string.IsNullOrWhiteSpace(value) || value.Contains(MaskedPlaceholder);
         }
 
         /// <summary>

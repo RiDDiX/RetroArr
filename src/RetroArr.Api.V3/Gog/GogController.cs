@@ -30,6 +30,18 @@ namespace RetroArr.Api.V3.Gog
         private const string GogClientId = GogClient.GalaxyClientId;
         private const string GogClientSecret = GogClient.GalaxyClientSecret;
         private const string GogRedirectUri = "https://embed.gog.com/on_login_success?origin=client";
+        private const string RefreshFailedMessage = "Failed to authenticate with GOG. Please re-authenticate in Settings -> GOG.";
+
+        protected virtual GogClient CreateClient(string? refreshToken) => new GogClient(refreshToken);
+
+        // A client with a fresh access token, null when GOG does not accept the stored refresh token
+        private async Task<GogClient?> ConnectAsync(string refreshToken)
+        {
+            var client = CreateClient(refreshToken);
+            if (!await client.RefreshTokenAsync(GogClientId, GogClientSecret)) return null;
+            _configService.SaveGogRefreshToken(client.RefreshToken);
+            return client;
+        }
 
         [HttpGet("settings")]
         public ActionResult GetSettings()
@@ -37,7 +49,7 @@ namespace RetroArr.Api.V3.Gog
             var settings = _configService.LoadGogSettings();
             return Ok(new
             {
-                IsAuthenticated = settings.RefreshToken != null,
+                IsAuthenticated = !string.IsNullOrEmpty(settings.RefreshToken),
                 settings.UserId,
                 settings.Username
             });
@@ -64,10 +76,18 @@ namespace RetroArr.Api.V3.Gog
 
             try
             {
-                var client = new GogClient(settings.RefreshToken);
-                await client.RefreshTokenAsync(GogClientId, GogClientSecret);
-                _configService.SaveGogRefreshToken(client.RefreshToken);
-                
+                var client = await ConnectAsync(settings.RefreshToken);
+                if (client == null)
+                {
+                    return Ok(new
+                    {
+                        isConnected = false,
+                        message = RefreshFailedMessage,
+                        username = (string?)null,
+                        gamesCount = 0
+                    });
+                }
+
                 var games = await client.GetOwnedGamesAsync();
                 var gameCount = games.Count(g => g.IsGame);
 
@@ -207,11 +227,8 @@ namespace RetroArr.Api.V3.Gog
 
             try
             {
-                var client = new GogClient(settings.RefreshToken);
-                
-                // Refresh token using built-in credentials
-                await client.RefreshTokenAsync(GogClientId, GogClientSecret);
-                _configService.SaveGogRefreshToken(client.RefreshToken);
+                var client = await ConnectAsync(settings.RefreshToken);
+                if (client == null) return BadRequest(RefreshFailedMessage);
 
                 var games = await client.GetOwnedGamesAsync();
 
@@ -243,11 +260,8 @@ namespace RetroArr.Api.V3.Gog
 
             try
             {
-                var client = new GogClient(settings.RefreshToken);
-                
-                // Refresh token using built-in credentials
-                await client.RefreshTokenAsync(GogClientId, GogClientSecret);
-                _configService.SaveGogRefreshToken(client.RefreshToken);
+                var client = await ConnectAsync(settings.RefreshToken);
+                if (client == null) return BadRequest(RefreshFailedMessage);
 
                 var gogGames = await client.GetOwnedGamesAsync();
                 var addedCount = 0;
@@ -258,10 +272,17 @@ namespace RetroArr.Api.V3.Gog
                 var platformId = gogPlatform?.Id ?? 126;
 
                 // GogId has no index: one read here instead of a scan of the whole Games table per owned title
-                var knownGogIds = new HashSet<string>(await _context.Games.AsNoTracking()
-                    .Where(g => g.GogId != null)
-                    .Select(g => g.GogId!)
-                    .ToListAsync());
+                var rows = await _context.Games.AsNoTracking()
+                    .Where(g => g.GogId != null || g.PlatformId == platformId)
+                    .OrderBy(g => g.Id)
+                    .Select(g => new { g.Id, g.Title, g.PlatformId, g.GogId })
+                    .ToListAsync();
+                var knownGogIds = rows.Where(r => r.GogId != null).Select(r => r.GogId!).ToHashSet();
+
+                // By title on the GOG platform only (avoid cross-platform corruption). The first row by id wins.
+                var byTitle = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var row in rows.Where(r => r.PlatformId == platformId))
+                    byTitle.TryAdd(row.Title, row.Id);
 
                 foreach (var gogGame in gogGames.Where(g => g.IsGame))
                 {
@@ -272,16 +293,15 @@ namespace RetroArr.Api.V3.Gog
                         continue;
                     }
 
-                    // Check by title on the GOG platform only (avoid cross-platform corruption)
-                    var existing = await _context.Games
-                        .FirstOrDefaultAsync(g => g.Title == gogGame.Title && g.PlatformId == platformId);
-
-                    if (existing != null)
+                    if (byTitle.TryGetValue(gogGame.Title, out var existingId))
                     {
                         // Update with GOG ID
-                        existing.GogId = gogGame.Id.ToString();
-                        existing.IsExternal = true;
-                        await _gameRepository.UpdateAsync(existing.Id, existing);
+                        await _gameRepository.UpdateFieldsAsync(existingId, g =>
+                        {
+                            g.GogId = gogGame.Id.ToString();
+                            // A game with files in the library stays a library game
+                            if (string.IsNullOrEmpty(g.Path)) g.IsExternal = true;
+                        });
                         skippedCount++;
                         continue;
                     }
@@ -323,6 +343,7 @@ namespace RetroArr.Api.V3.Gog
                     catch { }
 
                     await _gameRepository.AddAsync(game);
+                    byTitle[game.Title] = game.Id;
                     addedCount++;
                 }
 

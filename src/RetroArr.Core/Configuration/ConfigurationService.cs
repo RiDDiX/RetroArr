@@ -182,6 +182,17 @@ namespace RetroArr.Core.Configuration
             }
         }
 
+        // Thrown on, never only logged: with a full or read-only disk the caller must not report "saved"
+        private static void WriteFile(string path, string json)
+        {
+            try { AtomicFile.WriteAllText(path, json); }
+            catch (Exception ex)
+            {
+                _logger.Error($"Error saving {path}: {ex.Message}");
+                throw new ConfigurationSaveException($"Could not save {Path.GetFileName(path)}: {ex.Message}", ex);
+            }
+        }
+
         private void WriteEncryptedJson<T>(string path, T obj, Action<T> protectSecrets)
         {
             if (_secretProtector != null)
@@ -190,11 +201,11 @@ namespace RetroArr.Core.Configuration
                 var raw = JsonSerializer.Serialize(obj);
                 var clone = JsonSerializer.Deserialize<T>(raw)!;
                 protectSecrets(clone);
-                AtomicFile.WriteAllText(path, JsonSerializer.Serialize(clone, new JsonSerializerOptions { WriteIndented = true }));
+                WriteFile(path, JsonSerializer.Serialize(clone, new JsonSerializerOptions { WriteIndented = true }));
             }
             else
             {
-                AtomicFile.WriteAllText(path, JsonSerializer.Serialize(obj, new JsonSerializerOptions { WriteIndented = true }));
+                WriteFile(path, JsonSerializer.Serialize(obj, new JsonSerializerOptions { WriteIndented = true }));
             }
         }
 
@@ -215,8 +226,7 @@ namespace RetroArr.Core.Configuration
 
         public void SaveProwlarrSettings(ProwlarrSettings settings)
         {
-            try { WriteEncryptedJson(_prowlarrConfigFile, settings, s => s.ApiKey = Protect(s.ApiKey)); }
-            catch (Exception ex) { _logger.Error($"Error saving Prowlarr settings: {ex.Message}"); }
+            WriteEncryptedJson(_prowlarrConfigFile, settings, s => s.ApiKey = Protect(s.ApiKey));
         }
 
         public JackettSettings LoadJackettSettings()
@@ -236,8 +246,7 @@ namespace RetroArr.Core.Configuration
 
         public void SaveJackettSettings(JackettSettings settings)
         {
-            try { WriteEncryptedJson(_jackettConfigFile, settings, s => s.ApiKey = Protect(s.ApiKey)); }
-            catch (Exception ex) { _logger.Error($"Error saving Jackett settings: {ex.Message}"); }
+            WriteEncryptedJson(_jackettConfigFile, settings, s => s.ApiKey = Protect(s.ApiKey));
         }
 
         public IgdbSettings LoadIgdbSettings()
@@ -257,8 +266,7 @@ namespace RetroArr.Core.Configuration
 
         public void SaveIgdbSettings(IgdbSettings settings)
         {
-            try { WriteEncryptedJson(_igdbConfigFile, settings, s => s.ClientSecret = Protect(s.ClientSecret)); }
-            catch (Exception ex) { _logger.Error($"Error saving IGDB settings: {ex.Message}"); }
+            WriteEncryptedJson(_igdbConfigFile, settings, s => s.ClientSecret = Protect(s.ClientSecret));
         }
 
         public List<RetroArr.Core.Download.DownloadClient> LoadDownloadClients()
@@ -279,18 +287,14 @@ namespace RetroArr.Core.Configuration
 
         public void SaveDownloadClients(List<RetroArr.Core.Download.DownloadClient> clients)
         {
-            try
+            WriteEncryptedJson(_downloadClientsConfigFile, clients, list =>
             {
-                WriteEncryptedJson(_downloadClientsConfigFile, clients, list =>
+                foreach (var c in list)
                 {
-                    foreach (var c in list)
-                    {
-                        if (!string.IsNullOrEmpty(c.Password)) c.Password = Protect(c.Password);
-                        if (!string.IsNullOrEmpty(c.ApiKey)) c.ApiKey = Protect(c.ApiKey);
-                    }
-                });
-            }
-            catch (Exception ex) { _logger.Error($"Error saving download clients: {ex.Message}"); }
+                    if (!string.IsNullOrEmpty(c.Password)) c.Password = Protect(c.Password);
+                    if (!string.IsNullOrEmpty(c.ApiKey)) c.ApiKey = Protect(c.ApiKey);
+                }
+            });
         }
 
         public MediaSettings LoadMediaSettings()
@@ -342,8 +346,7 @@ namespace RetroArr.Core.Configuration
 
         public void SaveMediaSettings(MediaSettings settings)
         {
-            try { AtomicFile.WriteAllText(_mediaConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true })); }
-            catch (Exception ex) { _logger.Error($"Error saving media settings: {ex.Message}"); }
+            WriteFile(_mediaConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
         }
 
         public SteamSettings LoadSteamSettings()
@@ -363,8 +366,7 @@ namespace RetroArr.Core.Configuration
 
         public void SaveSteamSettings(SteamSettings settings)
         {
-            try { WriteEncryptedJson(_steamConfigFile, settings, s => s.ApiKey = Protect(s.ApiKey)); }
-            catch (Exception ex) { _logger.Error($"Error saving Steam settings: {ex.Message}"); }
+            WriteEncryptedJson(_steamConfigFile, settings, s => s.ApiKey = Protect(s.ApiKey));
         }
 
         public LanCacheSettings LoadLanCacheSettings()
@@ -383,12 +385,8 @@ namespace RetroArr.Core.Configuration
 
         public void SaveLanCacheSettings(LanCacheSettings settings)
         {
-            try
-            {
-                var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
-                AtomicFile.WriteAllText(_lancacheConfigFile, json);
-            }
-            catch (Exception ex) { _logger.Error($"Error saving LanCache settings: {ex.Message}"); }
+            var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
+            WriteFile(_lancacheConfigFile, json);
         }
 
         public PostDownloadSettings LoadPostDownloadSettings()
@@ -412,8 +410,7 @@ namespace RetroArr.Core.Configuration
 
         public void SavePostDownloadSettings(PostDownloadSettings settings)
         {
-            try { AtomicFile.WriteAllText(_postDownloadConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true })); }
-            catch { }
+            WriteFile(_postDownloadConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
         }
 
         public List<RetroArr.Core.Indexers.HydraConfiguration> LoadHydraIndexers()
@@ -432,8 +429,7 @@ namespace RetroArr.Core.Configuration
 
         public void SaveHydraIndexers(List<RetroArr.Core.Indexers.HydraConfiguration> indexers)
         {
-            try { AtomicFile.WriteAllText(_hydraConfigFile, JsonSerializer.Serialize(indexers, new JsonSerializerOptions { WriteIndented = true })); }
-            catch (Exception ex) { _logger.Error($"Error saving Hydra indexers: {ex.Message}"); }
+            WriteFile(_hydraConfigFile, JsonSerializer.Serialize(indexers, new JsonSerializerOptions { WriteIndented = true }));
         }
 
         public ScreenScraperSettings LoadScreenScraperSettings()
@@ -475,15 +471,11 @@ namespace RetroArr.Core.Configuration
 
         public void SaveScreenScraperSettings(ScreenScraperSettings settings)
         {
-            try
+            WriteEncryptedJson(_screenScraperConfigFile, settings, s =>
             {
-                WriteEncryptedJson(_screenScraperConfigFile, settings, s =>
-                {
-                    s.Password = Protect(s.Password);
-                    s.DevPassword = Protect(s.DevPassword);
-                });
-            }
-            catch (Exception ex) { _logger.Error($"Error saving ScreenScraper settings: {ex.Message}"); }
+                s.Password = Protect(s.Password);
+                s.DevPassword = Protect(s.DevPassword);
+            });
         }
 
         public TheGamesDbSettings LoadTheGamesDbSettings()
@@ -516,8 +508,7 @@ namespace RetroArr.Core.Configuration
 
         public void SaveTheGamesDbSettings(TheGamesDbSettings settings)
         {
-            try { WriteEncryptedJson(_theGamesDbConfigFile, settings, s => s.ApiKey = Protect(s.ApiKey)); }
-            catch (Exception ex) { _logger.Error($"Error saving TheGamesDB settings: {ex.Message}"); }
+            WriteEncryptedJson(_theGamesDbConfigFile, settings, s => s.ApiKey = Protect(s.ApiKey));
         }
 
         public SteamGridDbSettings LoadSteamGridDbSettings()
@@ -550,8 +541,7 @@ namespace RetroArr.Core.Configuration
 
         public void SaveSteamGridDbSettings(SteamGridDbSettings settings)
         {
-            try { WriteEncryptedJson(_steamGridDbConfigFile, settings, s => s.ApiKey = Protect(s.ApiKey)); }
-            catch (Exception ex) { _logger.Error($"Error saving SteamGridDB settings: {ex.Message}"); }
+            WriteEncryptedJson(_steamGridDbConfigFile, settings, s => s.ApiKey = Protect(s.ApiKey));
         }
 
         public GogSettings LoadGogSettings()
@@ -571,24 +561,22 @@ namespace RetroArr.Core.Configuration
 
         public void SaveGogSettings(GogSettings settings)
         {
-            try
+            WriteEncryptedJson(_gogConfigFile, settings, s =>
             {
-                WriteEncryptedJson(_gogConfigFile, settings, s =>
-                {
-                    s.RefreshToken = Protect(s.RefreshToken);
-                    s.AccessToken = Protect(s.AccessToken);
-                });
-            }
-            catch (Exception ex) { _logger.Error($"Error saving GOG settings: {ex.Message}"); }
+                s.RefreshToken = Protect(s.RefreshToken);
+                s.AccessToken = Protect(s.AccessToken);
+            });
         }
 
-        // The refresh token a GogClient holds after a refresh, when it is a new one
+        // The refresh token a GogClient holds after a refresh, when it is a new one. A failed write is
+        // only logged: the sync or download that refreshed it goes on with the token it has.
         public void SaveGogRefreshToken(string? refreshToken)
         {
             var settings = LoadGogSettings();
             if (string.IsNullOrEmpty(refreshToken) || refreshToken == settings.RefreshToken) return;
             settings.RefreshToken = refreshToken;
-            SaveGogSettings(settings);
+            try { SaveGogSettings(settings); }
+            catch (ConfigurationSaveException) { }
         }
 
         public EpicSettings LoadEpicSettings()
@@ -608,15 +596,11 @@ namespace RetroArr.Core.Configuration
 
         public void SaveEpicSettings(EpicSettings settings)
         {
-            try
+            WriteEncryptedJson(_epicConfigFile, settings, s =>
             {
-                WriteEncryptedJson(_epicConfigFile, settings, s =>
-                {
-                    s.RefreshToken = Protect(s.RefreshToken);
-                    s.AccessToken = Protect(s.AccessToken);
-                });
-            }
-            catch (Exception ex) { _logger.Error($"Error saving Epic settings: {ex.Message}"); }
+                s.RefreshToken = Protect(s.RefreshToken);
+                s.AccessToken = Protect(s.AccessToken);
+            });
         }
 
         public EpicMetadataSettings LoadEpicMetadataSettings()
@@ -635,8 +619,7 @@ namespace RetroArr.Core.Configuration
 
         public void SaveEpicMetadataSettings(EpicMetadataSettings settings)
         {
-            try { AtomicFile.WriteAllText(_epicMetadataConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true })); }
-            catch (Exception ex) { _logger.Error($"Error saving Epic metadata settings: {ex.Message}"); }
+            WriteFile(_epicMetadataConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
         }
 
         public GogOAuthSettings LoadGogOAuthSettings()
@@ -682,13 +665,9 @@ namespace RetroArr.Core.Configuration
 
         public void SaveDatabaseSettings(DatabaseSettings settings)
         {
-            try
-            {
-                WriteEncryptedJson(_databaseConfigFile, settings, s => s.Password = Protect(s.Password));
-                _logger.Info($"[Configuration] Database settings saved. Type: {settings.Type}");
-            }
-            // rethrown: Save and Migrate must not report a switch that never got written
-            catch (Exception ex) { _logger.Error($"Error saving database settings: {ex.Message}"); throw; }
+            // throws: Save and Migrate must not report a switch that never got written
+            WriteEncryptedJson(_databaseConfigFile, settings, s => s.Password = Protect(s.Password));
+            _logger.Info($"[Configuration] Database settings saved. Type: {settings.Type}");
         }
 
         public CacheSettings LoadCacheSettings()
@@ -707,12 +686,8 @@ namespace RetroArr.Core.Configuration
 
         public void SaveCacheSettings(CacheSettings settings)
         {
-            try
-            {
-                AtomicFile.WriteAllText(_cacheConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
-                _logger.Info($"[Configuration] Cache settings saved. Enabled: {settings.Enabled}");
-            }
-            catch (Exception ex) { _logger.Error($"Error saving cache settings: {ex.Message}"); }
+            WriteFile(_cacheConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
+            _logger.Info($"[Configuration] Cache settings saved. Enabled: {settings.Enabled}");
         }
 
         public SearchCategorySettings LoadSearchCategorySettings()
@@ -734,7 +709,7 @@ namespace RetroArr.Core.Configuration
         {
             if (settings.Mode != "custom" && settings.Mode != "off") settings.Mode = "default";
             settings.Categories = (settings.Categories ?? new List<int>()).Where(id => id > 0).Distinct().Take(50).ToList();
-            AtomicFile.WriteAllText(_searchCategoriesConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
+            WriteFile(_searchCategoriesConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
             _logger.Info($"[Configuration] Search category settings saved. Mode: {settings.Mode}, Categories: {string.Join(",", settings.Categories)}");
         }
 
@@ -755,12 +730,8 @@ namespace RetroArr.Core.Configuration
 
         public void SaveProxySettings(ProxySettings settings)
         {
-            try
-            {
-                WriteEncryptedJson(_proxyConfigFile, settings, s => s.Password = Protect(s.Password));
-                _logger.Info($"[Configuration] Proxy settings saved. Enabled: {settings.Enabled}, Type: {settings.Type}");
-            }
-            catch (Exception ex) { _logger.Error($"Error saving proxy settings: {ex.Message}"); }
+            WriteEncryptedJson(_proxyConfigFile, settings, s => s.Password = Protect(s.Password));
+            _logger.Info($"[Configuration] Proxy settings saved. Enabled: {settings.Enabled}, Type: {settings.Type}");
         }
 
         public MonitorSettings LoadMonitorSettings()
@@ -800,17 +771,13 @@ namespace RetroArr.Core.Configuration
 
         public void SaveMonitorSettings(MonitorSettings settings)
         {
-            try
-            {
-                // Belt-and-braces: also dedupe on write so a UI that submits
-                // duplicates can't poison the file.
-                settings.VerifiedSources = DedupeCaseInsensitive(settings.VerifiedSources);
-                settings.TrustedReleaseGroups = DedupeCaseInsensitive(settings.TrustedReleaseGroups);
-                settings.HackPatchTokens = DedupeCaseInsensitive(settings.HackPatchTokens);
-                AtomicFile.WriteAllText(_monitorConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
-                _logger.Info($"[Configuration] Monitor settings saved. Enabled={settings.Enabled} autoThreshold={settings.AutoDownloadThreshold}");
-            }
-            catch (Exception ex) { _logger.Error($"Error saving monitor settings: {ex.Message}"); }
+            // Belt-and-braces: also dedupe on write so a UI that submits
+            // duplicates can't poison the file.
+            settings.VerifiedSources = DedupeCaseInsensitive(settings.VerifiedSources);
+            settings.TrustedReleaseGroups = DedupeCaseInsensitive(settings.TrustedReleaseGroups);
+            settings.HackPatchTokens = DedupeCaseInsensitive(settings.HackPatchTokens);
+            WriteFile(_monitorConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
+            _logger.Info($"[Configuration] Monitor settings saved. Enabled={settings.Enabled} autoThreshold={settings.AutoDownloadThreshold}");
         }
 
         private static readonly List<string> DefaultRedactHeaders = new() { "Authorization", "Cookie", "X-Api-Key" };
@@ -836,11 +803,7 @@ namespace RetroArr.Core.Configuration
 
         public void SaveLoggingSettings(LoggingSettings settings)
         {
-            try
-            {
-                AtomicFile.WriteAllText(_loggingConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
-            }
-            catch (Exception ex) { _logger.Error($"Error saving logging settings: {ex.Message}"); }
+            WriteFile(_loggingConfigFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
         }
 
         public string GetDefaultLogDirectory()

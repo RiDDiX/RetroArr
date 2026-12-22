@@ -1,4 +1,7 @@
 using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using RetroArr.Core.MetadataSource.TheGamesDb;
 
@@ -104,6 +107,42 @@ namespace RetroArr.Core.Test.MetadataSource
 
             var url = TheGamesDbClient.PickBoxartUrl(images, baseUrls);
             Assert.That(url, Is.Null);
+        }
+
+        private sealed class ReferenceLists : HttpMessageHandler
+        {
+            public bool Down { get; set; } = true;
+            public int Requests { get; private set; }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            {
+                Requests++;
+                if (Down) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                var node = request.RequestUri!.AbsolutePath.Split('/')[^1].ToLowerInvariant();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($"{{\"code\":200,\"data\":{{\"{node}\":{{\"4\":{{\"id\":4,\"name\":\"{node} 4\"}}}}}}}}")
+                });
+            }
+        }
+
+        // A failed fetch is not the list: it is tried again, but not on every lookup
+        [Test]
+        public async Task ReferenceData_FailedFetch_IsTriedAgainLater()
+        {
+            var api = new ReferenceLists();
+            var client = new TheGamesDbClient(new HttpClient(api), "key");
+
+            await client.EnsureReferenceDataAsync();
+            await client.EnsureReferenceDataAsync();
+            Assert.That((api.Requests, client.ResolveGenre(4)), Is.EqualTo((3, "")));
+
+            api.Down = false;
+            client.ReferenceRetryAt = default;
+            await client.EnsureReferenceDataAsync();
+            await client.EnsureReferenceDataAsync();
+            Assert.That(api.Requests, Is.EqualTo(6));
+            Assert.That((client.ResolveGenre(4), client.ResolveDeveloper(4), client.ResolvePublisher(4)), Is.EqualTo(("genres 4", "developers 4", "publishers 4")));
         }
     }
 }

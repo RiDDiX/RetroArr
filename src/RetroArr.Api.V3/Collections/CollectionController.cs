@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RetroArr.Core.Data;
 using RetroArr.Core.Games;
+using RetroArr.Core.Notifications;
 
 namespace RetroArr.Api.V3.Collections
 {
@@ -15,11 +16,16 @@ namespace RetroArr.Api.V3.Collections
     public class CollectionController : ControllerBase
     {
         private readonly RetroArrDbContext _context;
+        private readonly WebhookQueue? _webhooks;
 
-        public CollectionController(RetroArrDbContext context)
+        public CollectionController(RetroArrDbContext context, WebhookQueue? webhooks = null)
         {
             _context = context;
+            _webhooks = webhooks;
         }
+
+        private void PostUpdated(int id, string? name, string change) =>
+            _webhooks?.Post(WebhookEvents.OnCollectionUpdated, new { collectionId = id, name, change });
 
         [HttpGet]
         public async Task<ActionResult<IEnumerable<object>>> GetAll()
@@ -123,6 +129,7 @@ namespace RetroArr.Api.V3.Collections
             _context.Collections.Add(collection);
             await _context.SaveChangesAsync();
 
+            PostUpdated(collection.Id, collection.Name, "created");
             return CreatedAtAction(nameof(GetById), new { id = collection.Id }, collection);
         }
 
@@ -144,6 +151,7 @@ namespace RetroArr.Api.V3.Collections
             collection.UpdatedAt = DateTime.UtcNow;
 
             await _context.SaveChangesAsync();
+            PostUpdated(id, collection.Name, "updated");
             return Ok(collection);
         }
 
@@ -156,6 +164,7 @@ namespace RetroArr.Api.V3.Collections
 
             _context.Collections.Remove(collection);
             await _context.SaveChangesAsync();
+            PostUpdated(id, collection.Name, "deleted");
 
             return NoContent();
         }
@@ -199,6 +208,7 @@ namespace RetroArr.Api.V3.Collections
             collection.UpdatedAt = DateTime.UtcNow;
             await _context.SaveChangesAsync();
 
+            PostUpdated(id, collection.Name, "gameAdded");
             return Ok(new { message = "Game added to collection" });
         }
 
@@ -218,6 +228,7 @@ namespace RetroArr.Api.V3.Collections
                 collection.UpdatedAt = DateTime.UtcNow;
 
             await _context.SaveChangesAsync();
+            PostUpdated(id, collection?.Name, "gameRemoved");
 
             return NoContent();
         }
@@ -226,6 +237,7 @@ namespace RetroArr.Api.V3.Collections
         public async Task<ActionResult> ReorderGames(int id, [FromBody] ReorderGamesRequest request)
         {
             var collectionGames = await _context.CollectionGames
+                .Include(cg => cg.Collection)
                 .Where(cg => cg.CollectionId == id)
                 .ToListAsync();
 
@@ -237,6 +249,7 @@ namespace RetroArr.Api.V3.Collections
             }
 
             await _context.SaveChangesAsync();
+            if (collectionGames.Count > 0) PostUpdated(id, collectionGames[0].Collection?.Name, "reordered");
             return Ok();
         }
     }

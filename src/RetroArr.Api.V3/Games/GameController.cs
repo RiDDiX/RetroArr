@@ -11,6 +11,7 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using RetroArr.Core.Configuration;
 using RetroArr.Core.MetadataSource.Gog;
+using RetroArr.Core.Notifications;
 using RetroArr.SignalR;
 
 namespace RetroArr.Api.V3.Games
@@ -34,10 +35,11 @@ namespace RetroArr.Api.V3.Games
         private readonly IProgressNotifier? _progressNotifier;
         private readonly RetroArr.Core.Download.History.DownloadHistoryRepository? _history;
         private readonly DuplicateGameMergeService? _mergeService;
+        private readonly WebhookQueue? _webhooks;
 
         private readonly ApiKeyService _apiKeyService;
 
-        public GameController(IGameRepository repository, IGameMetadataServiceFactory metadataServiceFactory, RetroArr.Core.IO.IArchiveService archiveService, ILauncherService launcherService, ConfigurationService configService, InstallerScannerService installerScanner, LocalMediaExportService localMediaExport, RetroArr.Core.MetadataSource.Gog.GogDownloadTracker gogDownloadTracker, TrashService trash, MediaScannerService scannerService, RetroArr.Core.Download.PostDownloadProcessor postDownloadProcessor, ApiKeyService apiKeyService, IProgressNotifier? progressNotifier = null, RetroArr.Core.Download.History.DownloadHistoryRepository? history = null, DuplicateGameMergeService? mergeService = null)
+        public GameController(IGameRepository repository, IGameMetadataServiceFactory metadataServiceFactory, RetroArr.Core.IO.IArchiveService archiveService, ILauncherService launcherService, ConfigurationService configService, InstallerScannerService installerScanner, LocalMediaExportService localMediaExport, RetroArr.Core.MetadataSource.Gog.GogDownloadTracker gogDownloadTracker, TrashService trash, MediaScannerService scannerService, RetroArr.Core.Download.PostDownloadProcessor postDownloadProcessor, ApiKeyService apiKeyService, IProgressNotifier? progressNotifier = null, RetroArr.Core.Download.History.DownloadHistoryRepository? history = null, DuplicateGameMergeService? mergeService = null, WebhookQueue? webhooks = null)
         {
             _apiKeyService = apiKeyService;
             _repository = repository;
@@ -54,6 +56,7 @@ namespace RetroArr.Api.V3.Games
             _progressNotifier = progressNotifier;
             _history = history;
             _mergeService = mergeService;
+            _webhooks = webhooks;
         }
 
         // The list columns only, by title; the UI pages through /game/paged, a whole game comes from /game/{id}
@@ -192,7 +195,9 @@ namespace RetroArr.Api.V3.Games
         public async Task<ActionResult> DeleteMany([FromBody] List<int>? ids)
         {
             if (ids == null || ids.Count == 0) return BadRequest(new { message = "No games given." });
-            return Ok(new { deleted = await _repository.DeleteManyAsync(ids) });
+            var deleted = await _repository.DeleteManyAsync(ids);
+            if (deleted.Count > 0) _webhooks?.Post(WebhookEvents.OnGameRemoved, new { gameIds = deleted });
+            return Ok(new { deleted });
         }
 
         // setup.exe, GOG's setup_game_1.0_(123).exe, install*.exe, GameSetup.exe
@@ -324,6 +329,7 @@ namespace RetroArr.Api.V3.Games
                 }
 
                 var created = await _repository.AddAsync(game);
+                _webhooks?.PostGame(WebhookEvents.OnGameAdded, created);
                 _logger.Info($"[GameController] [Create] Success. Game ID: {created.Id}");
                 // The row as stored: the request has its dates as sent, the database in UTC
                 return CreatedAtAction(nameof(GetById), new { id = created.Id }, await _repository.GetByIdAsync(created.Id) ?? created);
@@ -362,11 +368,14 @@ namespace RetroArr.Api.V3.Games
             // Check if IGDB ID has changed
             bool igdbIdChanged = gameUpdate.IgdbId.HasValue && gameUpdate.IgdbId != existingGame.IgdbId;
 
-            // Apply updates
-            if (gameUpdate.IgdbId.HasValue) existingGame.IgdbId = gameUpdate.IgdbId;
-            if (!string.IsNullOrEmpty(gameUpdate.Title)) existingGame.Title = gameUpdate.Title;
-            if (!string.IsNullOrEmpty(gameUpdate.InstallPath)) existingGame.InstallPath = gameUpdate.InstallPath;
-            if (!string.IsNullOrEmpty(gameUpdate.ExecutablePath)) existingGame.ExecutablePath = gameUpdate.ExecutablePath;
+            // Applied to the stored row as well, so what a scan changed since the read stays
+            Action<Game> apply = g =>
+            {
+                if (gameUpdate.IgdbId.HasValue) g.IgdbId = gameUpdate.IgdbId;
+                if (!string.IsNullOrEmpty(gameUpdate.Title)) g.Title = gameUpdate.Title;
+                if (!string.IsNullOrEmpty(gameUpdate.InstallPath)) g.InstallPath = gameUpdate.InstallPath;
+                if (!string.IsNullOrEmpty(gameUpdate.ExecutablePath)) g.ExecutablePath = gameUpdate.ExecutablePath;
+            };
 
             // If IGDB ID changed, fetch fresh metadata from IGDB
             if (igdbIdChanged)
@@ -374,20 +383,20 @@ namespace RetroArr.Api.V3.Games
                 try
                 {
                     var metadataService = _metadataServiceFactory.CreateService();
-                    var freshMetadata = await metadataService.GetGameMetadataAsync(existingGame.IgdbId.Value, "en");
+                    var freshMetadata = await metadataService.GetGameMetadataAsync(gameUpdate.IgdbId!.Value, "en");
                     
                     if (freshMetadata != null) {
-                       existingGame.Title = freshMetadata.Title; 
-                       existingGame.Overview = freshMetadata.Overview;
-                       existingGame.Storyline = freshMetadata.Storyline;
-                       existingGame.Year = freshMetadata.Year;
-                       existingGame.ReleaseDate = freshMetadata.ReleaseDate;
-                       existingGame.Rating = freshMetadata.Rating;
-                       existingGame.Genres = freshMetadata.Genres;
-                       
-                       if (freshMetadata.Images != null) {
-                           existingGame.Images = freshMetadata.Images;
-                       }
+                       apply += g =>
+                       {
+                           g.Title = freshMetadata.Title;
+                           g.Overview = freshMetadata.Overview;
+                           g.Storyline = freshMetadata.Storyline;
+                           g.Year = freshMetadata.Year;
+                           g.ReleaseDate = freshMetadata.ReleaseDate;
+                           g.Rating = freshMetadata.Rating;
+                           g.Genres = freshMetadata.Genres;
+                           if (freshMetadata.Images != null) g.Images = freshMetadata.Images;
+                       };
                     }
                 }
                 catch (System.Exception ex)
@@ -397,28 +406,32 @@ namespace RetroArr.Api.V3.Games
             }
             else if (!string.IsNullOrEmpty(gameUpdate.MetadataSource) && gameUpdate.MetadataSource == "ScreenScraper")
             {
-                if (!string.IsNullOrEmpty(gameUpdate.Overview)) existingGame.Overview = gameUpdate.Overview;
-                if (gameUpdate.Year > 0) existingGame.Year = gameUpdate.Year;
-                if (!string.IsNullOrEmpty(gameUpdate.Developer)) existingGame.Developer = gameUpdate.Developer;
-                if (!string.IsNullOrEmpty(gameUpdate.Publisher)) existingGame.Publisher = gameUpdate.Publisher;
-                if (gameUpdate.Rating.HasValue) existingGame.Rating = gameUpdate.Rating;
-                if (gameUpdate.Genres != null && gameUpdate.Genres.Count > 0) existingGame.Genres = gameUpdate.Genres;
-                if (gameUpdate.Images != null)
+                apply += g =>
                 {
-                    if (!string.IsNullOrEmpty(gameUpdate.Images.CoverUrl)) existingGame.Images.CoverUrl = gameUpdate.Images.CoverUrl;
-                    if (!string.IsNullOrEmpty(gameUpdate.Images.CoverLargeUrl)) existingGame.Images.CoverLargeUrl = gameUpdate.Images.CoverLargeUrl;
-                    if (!string.IsNullOrEmpty(gameUpdate.Images.BackgroundUrl)) existingGame.Images.BackgroundUrl = gameUpdate.Images.BackgroundUrl;
-                    if (!string.IsNullOrEmpty(gameUpdate.Images.BannerUrl)) existingGame.Images.BannerUrl = gameUpdate.Images.BannerUrl;
-                    if (!string.IsNullOrEmpty(gameUpdate.Images.BoxBackUrl)) existingGame.Images.BoxBackUrl = gameUpdate.Images.BoxBackUrl;
-                    if (!string.IsNullOrEmpty(gameUpdate.Images.VideoUrl)) existingGame.Images.VideoUrl = gameUpdate.Images.VideoUrl;
-                    if (gameUpdate.Images.Screenshots != null && gameUpdate.Images.Screenshots.Count > 0)
-                        existingGame.Images.Screenshots = gameUpdate.Images.Screenshots;
-                }
-                existingGame.MetadataConfirmedByUser = true;
-                existingGame.MetadataConfirmedAt = System.DateTime.UtcNow;
-                existingGame.NeedsMetadataReview = false;
-                _logger.Info($"[Game] Applied ScreenScraper metadata for game {id}: {existingGame.Title}");
+                    if (!string.IsNullOrEmpty(gameUpdate.Overview)) g.Overview = gameUpdate.Overview;
+                    if (gameUpdate.Year > 0) g.Year = gameUpdate.Year;
+                    if (!string.IsNullOrEmpty(gameUpdate.Developer)) g.Developer = gameUpdate.Developer;
+                    if (!string.IsNullOrEmpty(gameUpdate.Publisher)) g.Publisher = gameUpdate.Publisher;
+                    if (gameUpdate.Rating.HasValue) g.Rating = gameUpdate.Rating;
+                    if (gameUpdate.Genres != null && gameUpdate.Genres.Count > 0) g.Genres = gameUpdate.Genres;
+                    if (gameUpdate.Images != null)
+                    {
+                        if (!string.IsNullOrEmpty(gameUpdate.Images.CoverUrl)) g.Images.CoverUrl = gameUpdate.Images.CoverUrl;
+                        if (!string.IsNullOrEmpty(gameUpdate.Images.CoverLargeUrl)) g.Images.CoverLargeUrl = gameUpdate.Images.CoverLargeUrl;
+                        if (!string.IsNullOrEmpty(gameUpdate.Images.BackgroundUrl)) g.Images.BackgroundUrl = gameUpdate.Images.BackgroundUrl;
+                        if (!string.IsNullOrEmpty(gameUpdate.Images.BannerUrl)) g.Images.BannerUrl = gameUpdate.Images.BannerUrl;
+                        if (!string.IsNullOrEmpty(gameUpdate.Images.BoxBackUrl)) g.Images.BoxBackUrl = gameUpdate.Images.BoxBackUrl;
+                        if (!string.IsNullOrEmpty(gameUpdate.Images.VideoUrl)) g.Images.VideoUrl = gameUpdate.Images.VideoUrl;
+                        if (gameUpdate.Images.Screenshots != null && gameUpdate.Images.Screenshots.Count > 0)
+                            g.Images.Screenshots = gameUpdate.Images.Screenshots;
+                    }
+                    g.MetadataConfirmedByUser = true;
+                    g.MetadataConfirmedAt = System.DateTime.UtcNow;
+                    g.NeedsMetadataReview = false;
+                };
+                _logger.Info($"[Game] Applied ScreenScraper metadata for game {id}: {gameUpdate.Title}");
             }
+            apply(existingGame);
 
             // Pre-check: another game on this platform with the same Title + Region?
             // Catch it here so the caller gets a useful 409 instead of a raw
@@ -450,7 +463,7 @@ namespace RetroArr.Api.V3.Games
             Game? updated;
             try
             {
-                updated = await _repository.UpdateAsync(id, existingGame);
+                updated = await _repository.UpdateFieldsAsync(id, apply);
             }
             catch (DuplicateGameException ex)
             {
@@ -462,11 +475,12 @@ namespace RetroArr.Api.V3.Games
                     conflictField = ex.ConflictField,
                 });
             }
+            if (updated == null) return NotFound();
 
             // Not awaited: it reads the platform's media folders and downloads what is missing, the save is done
             _ = Task.Run(async () =>
             {
-                try { await _localMediaExport.ExportMediaForGameAsync(existingGame); }
+                try { await _localMediaExport.ExportMediaForGameAsync(updated); }
                 catch (System.Exception ex) { _logger.Error($"[Game] Media export error: {ex.Message}"); }
             });
 
@@ -551,10 +565,9 @@ namespace RetroArr.Api.V3.Games
             }
 
             var previous = game.PlatformId;
-            game.PlatformId = resolved.Id;
             try
             {
-                await _repository.UpdateAsync(id, game);
+                if (await _repository.UpdateFieldsAsync(id, g => g.PlatformId = resolved.Id) == null) return NotFound();
             }
             catch (DuplicateGameException ex)
             {
@@ -680,6 +693,7 @@ namespace RetroArr.Api.V3.Games
                 return NotFound();
             }
 
+            _webhooks?.PostGame(WebhookEvents.OnGameRemoved, game);
             return NoContent();
         }
 
@@ -1006,9 +1020,15 @@ namespace RetroArr.Api.V3.Games
                 if (_archiveService.Extract(targetPath, extractDir))
                 {
                      // Update the game path to the new directory so subsequent scans/installs work
-                     game.Path = extractDir;
-                     await _repository.UpdateAsync(id, game);
-                     
+                     try
+                     {
+                         if (await _repository.UpdateFieldsAsync(id, g => g.Path = extractDir) == null) return NotFound("Game not found in repository");
+                     }
+                     catch (DuplicateGameException ex)
+                     {
+                         return Conflict(new { code = "duplicate_path", message = ex.Message });
+                     }
+
                      return Ok(new { message = $"Archive extracted to {extractDir}. Please Scan or Install again from the new folder.", path = extractDir });
                 }
                 else
@@ -1057,14 +1077,14 @@ namespace RetroArr.Api.V3.Games
             if (!string.IsNullOrEmpty(game.InstallPath) && System.IO.File.Exists(game.InstallPath))
             {
                 _logger.Info($"[Install] Using Manual Installer Override: {game.InstallPath}");
-                return LaunchInstaller(game.InstallPath);
+                return LaunchInstaller(game.InstallPath, game);
             }
 
             // Common Installer Discovery (Fuzzy + Depth 1)
             var installerPath = FindInstaller(targetPath, game.Title);
             if (installerPath != null)
             {
-                return LaunchInstaller(installerPath);
+                return LaunchInstaller(installerPath, game);
             }
 
             return BadRequest($"No valid installer found in: {targetPath}");
@@ -1155,62 +1175,14 @@ namespace RetroArr.Api.V3.Games
 
 
 
-        private ActionResult LaunchInstaller(string path)
+        private ActionResult LaunchInstaller(string path, Game? installing = null)
         {
             try 
             {
-                var startInfo = new System.Diagnostics.ProcessStartInfo();
-                
-                // GOG / Inno Setup Detection
-                var fileName = System.IO.Path.GetFileName(path).ToLower();
-                var isGog = fileName.StartsWith("setup_") || fileName.StartsWith("setup.exe");
-                var silentArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-";
-
-                if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                {
-                    startInfo.FileName = path;
-                    startInfo.WorkingDirectory = System.IO.Path.GetDirectoryName(path);
-                    startInfo.UseShellExecute = true; // Use shell for .exe on Windows
-                    
-                    if (isGog) 
-                    {
-                        _logger.Info("[Install] Detected likely GOG/Inno Installer. Applying Silent Flags.");
-                        startInfo.Arguments = silentArgs;
-                    }
-                }
-                else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                {
-                    // macOS -> Use 'open' command which delegates to system association (Crossover, Wine, etc.)
-                    _logger.Info($"[Install-Debug] macOS detected. Delegating to system 'open' for: {path}");
-                    _logger.Info($"[Install-Debug] Command: /usr/bin/open \"{path}\"");
-                    
-                    startInfo.FileName = "open";
-                    startInfo.WorkingDirectory = System.IO.Path.GetDirectoryName(path);
-                    
-                    // Arguments for open: just the file path.
-                    startInfo.Arguments = $"\"{path}\"";
-                    startInfo.UseShellExecute = false;
-                    
-                    // Capture output to log potential OS errors
-                    startInfo.RedirectStandardError = true;
-                    startInfo.RedirectStandardOutput = true;
-                }
-                else
-                {
-                    // Linux/Docker -> Try Wine
-                    _logger.Info($"[Install] Linux/Docker detected. Attempting to launch via Wine: {path}");
-                    
-                    startInfo.FileName = "wine";
-                    startInfo.WorkingDirectory = System.IO.Path.GetDirectoryName(path);
-                    
-                    var wineArgs = $"\"{path}\"";
-                    if (isGog) wineArgs += $" {silentArgs}";
-                    
-                    startInfo.Arguments = wineArgs;
-                    startInfo.UseShellExecute = false; 
-                }
-
+                var startInfo = InstallerStartInfo(path);
+                _logger.Info($"[Install] Starting {startInfo.FileName} for: {path}");
                 System.Diagnostics.Process.Start(startInfo);
+                if (installing != null) _webhooks?.PostGame(WebhookEvents.OnGameInstalled, installing);
                 return Ok(new { message = $"Installer launched: {System.IO.Path.GetFileName(path)}" });
             }
             catch (System.Exception ex)
@@ -1220,10 +1192,49 @@ namespace RetroArr.Api.V3.Games
             }
         }
 
+        // The path goes over as one argument, never through a command line: a file name may hold quotes
+        public static System.Diagnostics.ProcessStartInfo InstallerStartInfo(string path)
+        {
+            var startInfo = new System.Diagnostics.ProcessStartInfo { WorkingDirectory = System.IO.Path.GetDirectoryName(path) };
+
+            // GOG / Inno Setup Detection
+            var fileName = System.IO.Path.GetFileName(path).ToLower();
+            var isGog = fileName.StartsWith("setup_") || fileName.StartsWith("setup.exe");
+            var silentArgs = isGog ? new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" } : Array.Empty<string>();
+
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                startInfo.FileName = path;
+                startInfo.UseShellExecute = true; // Use shell for .exe on Windows
+                foreach (var arg in silentArgs) startInfo.ArgumentList.Add(arg);
+            }
+            else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+            {
+                // macOS -> Use 'open' command which delegates to system association (Crossover, Wine, etc.)
+                startInfo.FileName = "open";
+                startInfo.ArgumentList.Add(path);
+                startInfo.UseShellExecute = false;
+
+                // Capture output to log potential OS errors
+                startInfo.RedirectStandardError = true;
+                startInfo.RedirectStandardOutput = true;
+            }
+            else
+            {
+                // Linux/Docker -> Try Wine
+                startInfo.FileName = "wine";
+                startInfo.ArgumentList.Add(path);
+                foreach (var arg in silentArgs) startInfo.ArgumentList.Add(arg);
+                startInfo.UseShellExecute = false;
+            }
+            return startInfo;
+        }
+
         [HttpDelete("all")]
         public async Task<ActionResult> DeleteAll()
         {
             await _repository.DeleteAllAsync();
+            _webhooks?.Post(WebhookEvents.OnGameRemoved, new { all = true });
             return NoContent();
         }
 
@@ -1244,21 +1255,39 @@ namespace RetroArr.Api.V3.Games
             return FindInstaller(path) != null;
         }
 
+        public static System.Diagnostics.ProcessStartInfo MountIsoStartInfo(string isoPath, bool windows)
+        {
+            var startInfo = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = windows ? "powershell" : "hdiutil",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            if (windows)
+            {
+                // Mounts and gets the drive letter. PowerShell parses all of -Command, so the script reads the path from
+                // the environment: a file name may hold quotes, $(...) and backticks. -ImagePath takes no wildcards.
+                startInfo.Environment["RETROARR_ISO_PATH"] = isoPath;
+                startInfo.ArgumentList.Add("-Command");
+                startInfo.ArgumentList.Add("Mount-DiskImage -ImagePath $env:RETROARR_ISO_PATH -PassThru | Get-Volume | Select-Object -ExpandProperty DriveLetter");
+            }
+            else
+            {
+                startInfo.ArgumentList.Add("mount");
+                startInfo.ArgumentList.Add(isoPath);
+            }
+            return startInfo;
+        }
+
         private async Task<string?> MountIsoMacOS(string isoPath)
         {
             try
             {
                 var process = new System.Diagnostics.Process
                 {
-                    StartInfo = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "hdiutil",
-                        Arguments = $"mount \"{isoPath}\"",
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    }
+                    StartInfo = MountIsoStartInfo(isoPath, windows: false)
                 };
 
                 process.Start();
@@ -1292,21 +1321,9 @@ namespace RetroArr.Api.V3.Games
         {
             try
             {
-                // PowerShell command to mount and get the drive letter
-                // Mount-DiskImage -ImagePath "C:\path\to.iso" -PassThru | Get-Volume | Select-Object -ExpandProperty DriveLetter
-                var psCommand = $"Mount-DiskImage -ImagePath \"{isoPath}\" -PassThru | Get-Volume | Select-Object -ExpandProperty DriveLetter";
-                
                 var process = new System.Diagnostics.Process
                 {
-                    StartInfo = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "powershell",
-                        Arguments = $"-Command \"{psCommand}\"",
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    }
+                    StartInfo = MountIsoStartInfo(isoPath, windows: true)
                 };
 
                 process.Start();
@@ -1436,7 +1453,12 @@ namespace RetroArr.Api.V3.Games
                 return parentDir;
             }
 
-            // 3. Compute deterministically from game.PlatformId + game.Title + MediaSettings
+            return ComputedGameFolder(game);
+        }
+
+        // 3. Compute deterministically from game.PlatformId + game.Title + MediaSettings
+        private string? ComputedGameFolder(Game game)
+        {
             var mediaSettings = _configService.LoadMediaSettings();
 
             // Accept any non-empty rooted path. The folder will be created on
@@ -1465,6 +1487,35 @@ namespace RetroArr.Api.V3.Games
             var resolvedPath = mediaSettings.ResolveDestinationPath(libraryRoot, platformFolder, game.Title, game.Year > 0 ? game.Year : (int?)null);
             _logger.Info($"[ResolveGameFolder] '{game.Title}' -> computed: {resolvedPath} (exists: {Directory.Exists(resolvedPath)})");
             return resolvedPath;
+        }
+
+        // Many games are in there: a library or platform folder, or one another entry's path or exe lies in
+        private bool IsSharedFolder(string folder, List<GamePathRow> others) =>
+            IsCriticalPath(folder) || IsLibraryFolder(folder, LibraryRoots())
+            || others.Any(g => new[] { g.Path, g.ExecutablePath }.Any(p => !string.IsNullOrEmpty(p) && IsSubPath(p, folder, PathCase)));
+
+        // Where a game's updates go, as the import has it: its own folder, or the one its title gives when its file lies
+        // among other games. Null when that one is shared as well.
+        private async Task<string?> OwnGameFolderAsync(Game game)
+        {
+            if (Directory.Exists(game.Path) && !IsLibraryFolder(game.Path, LibraryRoots())) return game.Path;
+            var others = (await _repository.GetPathRowsAsync()).Where(g => g.Id != game.Id).ToList();
+            return new[] { ResolveGameFolder(game), ComputedGameFolder(game) }.FirstOrDefault(f => !string.IsNullOrEmpty(f) && !IsSharedFolder(f, others));
+        }
+
+        // The game is somewhere else, maybe on a share that is offline: no new folder takes its place
+        private static string? PathNotOnDisk(Game game, string folder) =>
+            string.IsNullOrEmpty(game.Path) || System.IO.File.Exists(game.Path) || Directory.Exists(game.Path) || SamePath(game.Path, folder)
+                ? null
+                : $"'{game.Path}' is not on disk. Make sure its drive or share is mounted, or map the game to where its files are now.";
+
+        // Only for a game without a path, and never a folder of many games
+        private async Task AssignFolderAsync(Game game, string folder)
+        {
+            if (!string.IsNullOrEmpty(game.Path)) return;
+            if (IsSharedFolder(folder, (await _repository.GetPathRowsAsync()).Where(g => g.Id != game.Id).ToList())) return;
+            await _repository.UpdateFieldsAsync(game.Id, g => { if (string.IsNullOrEmpty(g.Path)) g.Path = folder; });
+            _logger.Info($"[API] Assigned folder to game '{game.Title}': {folder}");
         }
 
         [HttpGet("{id}/files")]
@@ -1602,8 +1653,8 @@ namespace RetroArr.Api.V3.Games
             }
             catch (Exception ex)
             {
-                _logger.Info($"[GetGameFiles] UNHANDLED ERROR for game {id}: {ex}");
-                return StatusCode(500, new { error = ex.Message, detail = ex.StackTrace });
+                _logger.Error($"[GetGameFiles] UNHANDLED ERROR for game {id}: {ex}");
+                return StatusCode(500, new { error = ex.Message });
             }
         }
 
@@ -1625,6 +1676,9 @@ namespace RetroArr.Api.V3.Games
                 });
             }
 
+            var notOnDisk = PathNotOnDisk(game, resolvedPath);
+            if (notOnDisk != null) return BadRequest(new { success = false, message = notOnDisk });
+
             try
             {
                 if (!Directory.Exists(resolvedPath))
@@ -1633,13 +1687,7 @@ namespace RetroArr.Api.V3.Games
                     _logger.Info($"[API] Created game folder: {resolvedPath}");
                 }
 
-                // Assign path to game if not already set
-                if (string.IsNullOrEmpty(game.Path) || !Directory.Exists(game.Path))
-                {
-                    game.Path = resolvedPath;
-                    await _repository.UpdateAsync(game.Id, game);
-                    _logger.Info($"[API] Assigned folder to game '{game.Title}': {resolvedPath}");
-                }
+                await AssignFolderAsync(game, resolvedPath);
 
                 return Ok(new { success = true, path = resolvedPath, message = $"Folder ready: {resolvedPath}" });
             }
@@ -1936,12 +1984,12 @@ namespace RetroArr.Api.V3.Games
 
                 var client = new GogClient(gogSettings.RefreshToken);
                 var refreshed = await client.RefreshTokenAsync(GogClient.GalaxyClientId, GogClient.GalaxyClientSecret);
-                _configService.SaveGogRefreshToken(client.RefreshToken);
                 if (!refreshed)
                 {
                     _logger.Error("[GOG] token refresh failed");
                     return BadRequest(new { success = false, message = "Failed to authenticate with GOG" });
                 }
+                _configService.SaveGogRefreshToken(client.RefreshToken);
 
                 var downloadUrl = await client.GetDownloadUrlAsync(request.ManualUrl);
                 if (string.IsNullOrEmpty(downloadUrl))
@@ -2250,11 +2298,9 @@ namespace RetroArr.Api.V3.Games
         private async Task<(string Path, string? Exe)?> PathsOfAsync(string path, int gameId)
         {
             var others = (await _repository.GetPathRowsAsync()).Where(g => g.Id != gameId).ToList();
-            bool Shared(string folder) => IsCriticalPath(folder) || IsLibraryFolder(folder, LibraryRoots())
-                || others.Any(g => new[] { g.Path, g.ExecutablePath }.Any(p => !string.IsNullOrEmpty(p) && IsSubPath(p, folder, PathCase)));
-            if (Directory.Exists(path)) return Shared(path) ? null : (path, null);
+            if (Directory.Exists(path)) return IsSharedFolder(path, others) ? null : (path, null);
             var parent = Path.GetDirectoryName(Path.GetFullPath(path))!;
-            return (Shared(parent) ? path : parent, path);
+            return (IsSharedFolder(parent, others) ? path : parent, path);
         }
 
         // The game is in the library now: it shows as available and the monitor stops searching for it
@@ -2270,7 +2316,7 @@ namespace RetroArr.Api.V3.Games
             var game = await _repository.GetByIdAsync(id);
             if (game == null) return NotFound();
 
-            var gameFolder = ResolveGameFolder(game);
+            var gameFolder = await OwnGameFolderAsync(game);
             if (string.IsNullOrEmpty(gameFolder))
                 return Ok(new { patches = new List<object>(), patchesFolder = (string?)null, folderExists = false });
 
@@ -2312,24 +2358,16 @@ namespace RetroArr.Api.V3.Games
             var game = await _repository.GetByIdAsync(id);
             if (game == null) return NotFound();
 
-            var gameFolder = ResolveGameFolder(game);
+            var gameFolder = await OwnGameFolderAsync(game);
             if (string.IsNullOrEmpty(gameFolder))
-                return BadRequest(new { message = "Cannot resolve game folder. Configure Library Folder in Media Management settings." });
+                return BadRequest(new { message = "This game has no folder of its own. Configure Library Folder in Media Management settings, with {Title} in the destination pattern." });
 
-            // Ensure the game folder itself exists
-            if (!Directory.Exists(gameFolder))
-                Directory.CreateDirectory(gameFolder);
-
-            // Update game.Path if not set
-            if (string.IsNullOrEmpty(game.Path) || !Directory.Exists(game.Path))
-            {
-                game.Path = gameFolder;
-                await _repository.UpdateAsync(game.Id, game);
-            }
+            var notOnDisk = PathNotOnDisk(game, gameFolder);
+            if (notOnDisk != null) return BadRequest(new { message = notOnDisk });
 
             var patchesDir = Path.Combine(gameFolder, "Patches");
-            if (!Directory.Exists(patchesDir))
-                Directory.CreateDirectory(patchesDir);
+            Directory.CreateDirectory(patchesDir);
+            await AssignFolderAsync(game, gameFolder);
 
             _logger.Info($"[API] Created patches folder: {patchesDir}");
             return Ok(new { success = true, message = "Patches folder created", path = patchesDir });
@@ -2413,6 +2451,7 @@ namespace RetroArr.Api.V3.Games
             };
 
             var saved = await _repository.AddAsync(newGame);
+            _webhooks?.PostGame(WebhookEvents.OnGameAdded, saved);
             await MarkPresentAsync(saved);
             _logger.Info($"[API] CreateFromFile: Created game '{saved.Title}' (ID: {saved.Id}) -> {gamePath}");
 

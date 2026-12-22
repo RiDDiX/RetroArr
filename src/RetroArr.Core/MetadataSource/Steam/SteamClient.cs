@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using System.Text.Json;
@@ -97,46 +98,39 @@ namespace RetroArr.Core.MetadataSource.Steam
             return null;
         }
 
-        // New method to fetch player's owned games (requires API Key)
+        // Fetches the player's owned games (requires API Key). Throws when Steam gives no answer to go by; a private profile
+        // and an empty library are both an empty list, Steam answers a private one with an empty response.
         public async Task<List<SteamUserGame>> GetOwnedGamesAsync(string steamId)
         {
             if (string.IsNullOrEmpty(_apiKey))
-            {
-                _logger.Info("Steam API Key is missing. Cannot fetch owned games.");
-                return new List<SteamUserGame>();
-            }
+                throw new InvalidOperationException("The Steam API key is missing.");
 
             var url = $"https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key={_apiKey}&steamid={steamId}&include_appinfo=1&include_played_free_games=1&format=json";
-            
+
+            using var response = await _httpClient.GetAsync(url);
+            var content = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.Error($"[SteamClient] GetOwnedGames Failed. Status: {response.StatusCode}");
+                _logger.Error($"[SteamClient] Error Body: {content}");
+                var hint = response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? " Check the Steam API key."
+                    : response.StatusCode == HttpStatusCode.TooManyRequests ? " Too many requests, try again later."
+                    : string.Empty;
+                throw new HttpRequestException($"Steam answered with HTTP {(int)response.StatusCode}.{hint}", null, response.StatusCode);
+            }
+
+            SteamOwnedGamesResponse? result;
             try
             {
-                // Use a separate client or absolute URI for API calls (different base)
-                using var apiClient = new HttpClient();
-                var response = await apiClient.GetAsync(url);
-                
-                if (response.IsSuccessStatusCode)
-                {
-                    var content = await response.Content.ReadAsStringAsync();
-                    
-                    var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                    var result = JsonSerializer.Deserialize<SteamOwnedGamesResponse>(content, options);
-                    
-                    var games = result?.Response?.Games ?? new List<SteamUserGame>();
-                    return games;
-                }
-                else 
-                {
-                     _logger.Error($"[SteamClient] GetOwnedGames Failed. Status: {response.StatusCode}");
-                     var errorContent = await response.Content.ReadAsStringAsync();
-                     _logger.Error($"[SteamClient] Error Body: {errorContent}");
-                }
+                result = JsonSerializer.Deserialize<SteamOwnedGamesResponse>(content, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             }
-            catch (Exception ex)
+            catch (JsonException ex)
             {
-                _logger.Error($"Steam GetOwnedGames Exception: {ex.Message}");
+                throw new HttpRequestException("Steam answered with something other than a list of games.", ex);
             }
-            
-            return new List<SteamUserGame>();
+            if (result?.Response == null)
+                throw new HttpRequestException("Steam answered with something other than a list of games.");
+            return result.Response.Games ?? new List<SteamUserGame>();
         }
 
         public async Task<SteamPlayerProfile?> GetPlayerProfileAsync(string steamId)

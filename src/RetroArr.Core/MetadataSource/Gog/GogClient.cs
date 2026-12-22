@@ -41,11 +41,6 @@ namespace RetroArr.Core.MetadataSource.Gog
         // The one to store after RefreshTokenAsync: GOG hands out a new one with each refresh
         public string? RefreshToken => _refreshToken;
 
-        public static string GetLoginUrl(string clientId, string redirectUri)
-        {
-            return $"{GogAuthUrl}/auth?client_id={clientId}&redirect_uri={Uri.EscapeDataString(redirectUri)}&response_type=code&layout=client2";
-        }
-
         public async Task<GogTokenResponse?> ExchangeCodeAsync(string code, string clientId, string clientSecret, string redirectUri)
         {
             var url = $"{GogAuthUrl}/token?client_id={clientId}&client_secret={clientSecret}&grant_type=authorization_code&code={code}&redirect_uri={Uri.EscapeDataString(redirectUri)}";
@@ -78,7 +73,7 @@ namespace RetroArr.Core.MetadataSource.Gog
             var content = await response.Content.ReadAsStringAsync();
             var tokenResponse = JsonSerializer.Deserialize<GogTokenResponse>(content, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             
-            if (tokenResponse != null)
+            if (!string.IsNullOrEmpty(tokenResponse?.AccessToken))
             {
                 _accessToken = tokenResponse.AccessToken;
                 _tokenExpiration = DateTime.UtcNow.AddSeconds(tokenResponse.ExpiresIn - 60);
@@ -109,8 +104,9 @@ namespace RetroArr.Core.MetadataSource.Gog
                 var response = await _httpClient.SendAsync(request);
                 if (!response.IsSuccessStatusCode)
                 {
+                    // Thrown: a short or empty list would read as the whole library
                     _logger.Error($"[GOG] Failed to get owned games: {response.StatusCode}");
-                    break;
+                    throw new HttpRequestException($"GOG answered HTTP {(int)response.StatusCode} for the list of owned games.");
                 }
 
                 var content = await response.Content.ReadAsStringAsync();

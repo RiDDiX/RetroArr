@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using RetroArr.Core.Games;
 using RetroArr.Core.MetadataSource;
+using RetroArr.Core.Notifications;
 
 namespace RetroArr.Api.V3.Games
 {
@@ -14,12 +15,14 @@ namespace RetroArr.Api.V3.Games
         private readonly ReviewItemService _reviewService;
         private readonly IGameRepository _gameRepository;
         private readonly DuplicateGameMergeService _mergeService;
+        private readonly WebhookQueue? _webhooks;
 
-        public ReviewController(ReviewItemService reviewService, IGameRepository gameRepository, DuplicateGameMergeService mergeService)
+        public ReviewController(ReviewItemService reviewService, IGameRepository gameRepository, DuplicateGameMergeService mergeService, WebhookQueue? webhooks = null)
         {
             _reviewService = reviewService;
             _gameRepository = gameRepository;
             _mergeService = mergeService;
+            _webhooks = webhooks;
         }
 
         [HttpGet("items")]
@@ -110,6 +113,7 @@ namespace RetroArr.Api.V3.Games
                     Added = DateTime.UtcNow
                 };
                 await _gameRepository.AddAsync(game);
+                _webhooks?.PostGame(WebhookEvents.OnGameAdded, game);
             }
             else
             {

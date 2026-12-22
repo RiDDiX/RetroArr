@@ -133,6 +133,8 @@ namespace RetroArr.Core.MetadataSource
 
         private async Task<bool> DownloadFile(string url, string targetPath)
         {
+            // Downloaded under a name FileExistsWithAnySuffix does not find, so a broken download is not taken for the file
+            var tempPath = Path.Combine(Path.GetDirectoryName(targetPath) ?? string.Empty, $".{Guid.NewGuid():N}.part");
             try
             {
                 var dir = Path.GetDirectoryName(targetPath);
@@ -146,9 +148,12 @@ namespace RetroArr.Core.MetadataSource
                     return false;
                 }
 
-                using var stream = await response.Content.ReadAsStreamAsync();
-                using var fileStream = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None);
-                await stream.CopyToAsync(fileStream);
+                using (var stream = await response.Content.ReadAsStreamAsync())
+                using (var fileStream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    await stream.CopyToAsync(fileStream);
+                }
+                File.Move(tempPath, targetPath, overwrite: true);
 
                 _logger.Info($"[LocalMediaExport] Saved: {targetPath}");
                 return true;
@@ -156,6 +161,7 @@ namespace RetroArr.Core.MetadataSource
             catch (Exception ex)
             {
                 _logger.Error($"[LocalMediaExport] Failed to download {LogRedactor.RedactUrl(url)}: {LogRedactor.Redact(ex.Message)}");
+                try { File.Delete(tempPath); } catch { }
                 return false;
             }
         }

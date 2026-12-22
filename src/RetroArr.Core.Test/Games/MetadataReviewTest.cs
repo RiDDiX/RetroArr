@@ -360,5 +360,34 @@ namespace RetroArr.Core.Test.Games
             Assert.That((row.Path, row.ExecutablePath, row.Status),
                 Is.EqualTo((path, (string?)null, folderWithContent ? GameStatus.Downloaded : GameStatus.Released)));
         }
+
+        // The edit dialog's new IGDB id fetches metadata first; what a scan writes to the row meanwhile stays
+        [Test]
+        public async Task GameUpdate_NewIgdbId_KeepsWhatAScanWroteMeanwhile()
+        {
+            using (var ctx = new RetroArrDbContext(_db))
+            {
+                ctx.Games.Add(new Game { Id = 1, Title = "advance wars", PlatformId = Gba, Path = "/gone/aw.gba", Status = GameStatus.Missing, MissingSince = DateTime.UtcNow, Images = { CoverUrl = "/old.jpg" } });
+                ctx.SaveChanges();
+            }
+            var repo = DispatchProxy.Create<IGameRepository, MissingContentTest.HookedRepository>();
+            var hook = (MissingContentTest.HookedRepository)(object)repo;
+            hook.Inner = new SqliteGameRepository(new DbFactory(_db));
+            hook.Before = (method, _) =>
+            {
+                if (method.Name != nameof(IGameRepository.FindByTitleAsync)) return;
+                using var ctx = new RetroArrDbContext(_db);
+                var row = ctx.Games.Single();
+                (row.Path, row.Status, row.MissingSince) = ("/lib/aw.gba", GameStatus.Downloaded, null);
+                ctx.SaveChanges();
+            };
+            var controller = new GameController(repo, new FakeIgdb(), null!, null!, _config, null!, new LocalMediaExportService(new HttpClient(new FakeIgdb())), null!, null!, null!, null!, null!);
+
+            Assert.That((await controller.Update(1, new Game { IgdbId = 7 })).Result, Is.InstanceOf<OkObjectResult>());
+
+            Assert.That((Row(1).IgdbId, Row(1).Title, Row(1).Path, Row(1).Status, Row(1).MissingSince),
+                Is.EqualTo(((int?)7, "Advance Wars", "/lib/aw.gba", GameStatus.Downloaded, (DateTime?)null)));
+            Assert.That(Row(1).Images.CoverUrl, Does.Contain("cover7"));
+        }
     }
 }

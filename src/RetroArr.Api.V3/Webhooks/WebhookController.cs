@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RetroArr.Core.Data;
 using RetroArr.Core.Notifications;
+using static RetroArr.Api.V3.Settings.SecretMask;
 
 namespace RetroArr.Api.V3.Webhooks
 {
@@ -54,28 +56,77 @@ namespace RetroArr.Api.V3.Webhooks
             if (webhook == null)
                 return NotFound();
 
-            return Ok(new
-            {
-                webhook.Id,
-                webhook.Name,
-                webhook.Url,
-                webhook.Method,
-                webhook.Headers,
-                webhook.PayloadTemplate,
-                webhook.Events,
-                EventsList = GetEventsList(webhook.Events),
-                webhook.Enabled,
-                webhook.LastTriggeredAt,
-                webhook.LastResponseCode,
-                webhook.LastError,
-                webhook.CreatedAt,
-                webhook.UpdatedAt
-            });
+            return Ok(Describe(webhook));
         }
 
-        [HttpPost]
-        public async Task<ActionResult<Webhook>> Create([FromBody] CreateWebhookRequest request)
+        private static object Describe(Webhook webhook) => new
         {
+            webhook.Id,
+            webhook.Name,
+            webhook.Url,
+            webhook.Method,
+            Headers = MaskHeaders(webhook.Headers),
+            webhook.PayloadTemplate,
+            webhook.Events,
+            EventsList = GetEventsList(webhook.Events),
+            webhook.Enabled,
+            webhook.LastTriggeredAt,
+            webhook.LastResponseCode,
+            webhook.LastError,
+            webhook.CreatedAt,
+            webhook.UpdatedAt
+        };
+
+        private const string MaskedHeaderMessage = "A masked header value belongs to no stored header, enter the value again.";
+
+        private static Dictionary<string, string>? ParseHeaders(string? headers)
+        {
+            if (string.IsNullOrEmpty(headers)) return null;
+            try { return JsonSerializer.Deserialize<Dictionary<string, string>>(headers); }
+            catch (JsonException) { return null; }
+        }
+
+        // The values often hold tokens, so they leave the server masked
+        private static string? MaskHeaders(string? headers)
+        {
+            if (string.IsNullOrEmpty(headers)) return headers;
+            var parsed = ParseHeaders(headers);
+            return parsed == null ? MaskSecret(headers) : JsonSerializer.Serialize(parsed.ToDictionary(h => h.Key, h => MaskSecret(h.Value)));
+        }
+
+        // The stored value for each one that came back masked. False when there is none for it.
+        private static bool TryUnmaskHeaders(string? sent, string? stored, out string? headers)
+        {
+            headers = sent;
+            if (string.IsNullOrEmpty(sent)) return true;
+            if (sent == MaskHeaders(stored))
+            {
+                headers = stored;
+                return true;
+            }
+            var parsed = ParseHeaders(sent);
+            if (parsed == null) return !sent.Contains(MaskedPlaceholder);
+            if (!parsed.Values.Any(IsMasked)) return true;
+
+            var known = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, value) in ParseHeaders(stored) ?? new()) known[name] = value;
+            foreach (var name in parsed.Where(h => IsMasked(h.Value)).Select(h => h.Key).ToList())
+            {
+                if (!known.TryGetValue(name, out var value) || MaskSecret(value) != parsed[name]) return false;
+                parsed[name] = value;
+            }
+            headers = JsonSerializer.Serialize(parsed);
+            return true;
+        }
+
+        private static bool IsMasked(string? value) => value?.Contains(MaskedPlaceholder) == true;
+
+        [HttpPost]
+        public async Task<ActionResult<object>> Create([FromBody] CreateWebhookRequest request)
+        {
+            if (!TryUnmaskHeaders(request.Headers, null, out _))
+                return BadRequest(new { message = MaskedHeaderMessage });
+
             var webhook = new Webhook
             {
                 Name = request.Name,
@@ -90,28 +141,30 @@ namespace RetroArr.Api.V3.Webhooks
             _context.Webhooks.Add(webhook);
             await _context.SaveChangesAsync();
 
-            return CreatedAtAction(nameof(GetById), new { id = webhook.Id }, webhook);
+            return CreatedAtAction(nameof(GetById), new { id = webhook.Id }, Describe(webhook));
         }
 
         [HttpPut("{id}")]
-        public async Task<ActionResult<Webhook>> Update(int id, [FromBody] UpdateWebhookRequest request)
+        public async Task<ActionResult<object>> Update(int id, [FromBody] UpdateWebhookRequest request)
         {
             var webhook = await _context.Webhooks.FindAsync(id);
             if (webhook == null)
                 return NotFound();
+            if (!TryUnmaskHeaders(request.Headers, webhook.Headers, out var headers))
+                return BadRequest(new { message = MaskedHeaderMessage });
 
             if (request.Name != null) webhook.Name = request.Name;
             if (request.Url != null) webhook.Url = request.Url;
             if (request.Method != null) webhook.Method = request.Method;
-            if (request.Headers != null) webhook.Headers = request.Headers;
-            if (request.PayloadTemplate != null) webhook.PayloadTemplate = request.PayloadTemplate;
+            if (headers != null) webhook.Headers = headers;
+            if (request.PayloadTemplate != null) webhook.PayloadTemplate = string.IsNullOrWhiteSpace(request.PayloadTemplate) ? null : request.PayloadTemplate;
             if (request.Events.HasValue) webhook.Events = request.Events.Value;
             if (request.Enabled.HasValue) webhook.Enabled = request.Enabled.Value;
 
             webhook.UpdatedAt = DateTime.UtcNow;
             await _context.SaveChangesAsync();
 
-            return Ok(webhook);
+            return Ok(Describe(webhook));
         }
 
         [HttpDelete("{id}")]
@@ -159,14 +212,14 @@ namespace RetroArr.Api.V3.Webhooks
         {
             var events = new[]
             {
-                new { Value = (int)WebhookEvents.OnGameAdded, Name = "OnGameAdded", Description = "When a game is added to the library" },
-                new { Value = (int)WebhookEvents.OnGameRemoved, Name = "OnGameRemoved", Description = "When a game is removed from the library" },
-                new { Value = (int)WebhookEvents.OnDownloadStarted, Name = "OnDownloadStarted", Description = "When a download starts" },
-                new { Value = (int)WebhookEvents.OnDownloadCompleted, Name = "OnDownloadCompleted", Description = "When a download completes" },
-                new { Value = (int)WebhookEvents.OnDownloadFailed, Name = "OnDownloadFailed", Description = "When a download fails" },
-                new { Value = (int)WebhookEvents.OnGameInstalled, Name = "OnGameInstalled", Description = "When a game is installed" },
+                new { Value = (int)WebhookEvents.OnGameAdded, Name = "OnGameAdded", Description = "When a game is added by hand or by a download, not by a scan or store sync" },
+                new { Value = (int)WebhookEvents.OnGameRemoved, Name = "OnGameRemoved", Description = "When games are removed by hand" },
+                new { Value = (int)WebhookEvents.OnDownloadStarted, Name = "OnDownloadStarted", Description = "When a download RetroArr sent starts in the client" },
+                new { Value = (int)WebhookEvents.OnDownloadCompleted, Name = "OnDownloadCompleted", Description = "When a download is imported" },
+                new { Value = (int)WebhookEvents.OnDownloadFailed, Name = "OnDownloadFailed", Description = "When a download RetroArr sent fails in the client" },
+                new { Value = (int)WebhookEvents.OnGameInstalled, Name = "OnGameInstalled", Description = "When a game's installer is started" },
                 new { Value = (int)WebhookEvents.OnScanCompleted, Name = "OnScanCompleted", Description = "When a library scan completes" },
-                new { Value = (int)WebhookEvents.OnCollectionUpdated, Name = "OnCollectionUpdated", Description = "When a collection is updated" },
+                new { Value = (int)WebhookEvents.OnCollectionUpdated, Name = "OnCollectionUpdated", Description = "When a collection is created, changed or deleted" },
                 new { Value = (int)WebhookEvents.OnWishlistPriceDropped, Name = "OnWishlistPriceDropped", Description = "When a wishlisted game's price drops" },
                 new { Value = (int)WebhookEvents.OnWishlistTargetReached, Name = "OnWishlistTargetReached", Description = "When a wishlisted game hits the configured target price" }
             };

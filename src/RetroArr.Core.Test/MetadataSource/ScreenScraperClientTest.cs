@@ -1,4 +1,10 @@
 using System.Net;
+using System.Collections.Generic;
+using System.Reflection;
+using RetroArr.Core.Games;
+using RetroArr.Core.MetadataSource;
+using RetroArr.Core.MetadataSource.Igdb;
+using RetroArr.Core.MetadataSource.Steam;
 using NUnit.Framework;
 using RetroArr.Core.MetadataSource.ScreenScraper;
 
@@ -162,6 +168,35 @@ namespace RetroArr.Core.Test.MetadataSource
             var body = "{ broken json with Quota dépassé inside";
             var s = ScreenScraperClient.ClassifyResponse(HttpStatusCode.OK, body);
             Assert.That(s, Is.EqualTo(ScreenScraperStatus.QuotaExceeded));
+        }
+
+        [TestCase("https://x/mediaJeu.php?devid=d&ssid=me&sspassword=p%26w&jeuid=3", "https://x/mediaJeu.php?devid=d&jeuid=3")]
+        [TestCase("https://x/mediaJeu.php?ssid=me&sspassword=pw", "https://x/mediaJeu.php")]
+        [TestCase("https://images.igdb.com/a.jpg", "https://images.igdb.com/a.jpg")]
+        [TestCase("", "")]
+        public void WithoutLogin_DropsOnlyTheUsersLogin(string url, string expected) =>
+            Assert.That(ScreenScraperClient.WithoutLogin(url), Is.EqualTo(expected));
+
+        // Without a fanart the screenshot is the background
+        [TestCase("fanart", "http://ss/fanart.png")]
+        [TestCase("other", "http://ss/ss.png")]
+        public void Map_Background_FallsBackToTheScreenshot(string type, string background)
+        {
+            var service = new GameMetadataService(new IgdbClient("id", "secret"), new SteamClient());
+            var source = new ScreenScraperGame
+            {
+                Nom = "Zelda",
+                Medias = new List<ScreenScraperMedia>
+                {
+                    new() { Type = "ss", Region = "wor", Url = "http://ss/ss.png" },
+                    new() { Type = type, Region = "wor", Url = "http://ss/fanart.png" }
+                }
+            };
+
+            var game = (Game)typeof(GameMetadataService).GetMethod("MapScreenScraperGameToGame", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(service, new object?[] { source, 41, "en" })!;
+
+            Assert.That(game.Images.BackgroundUrl, Is.EqualTo(background));
         }
     }
 }

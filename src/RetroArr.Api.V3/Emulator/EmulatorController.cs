@@ -327,19 +327,30 @@ namespace RetroArr.Api.V3.Emulator
             return Ok(platforms);
         }
 
-        private static readonly string SaveStatesPath = Environment.GetEnvironmentVariable("RetroArr_SAVESTATES_PATH") 
-            ?? Path.Combine(AppContext.BaseDirectory, "savestates");
+        // Next to the program where that folder exists (the Docker volume /app/savestates, older installs).
+        // An installed app can't create it there, so a new one goes to the config folder.
+        private string SaveStatesPath
+        {
+            get
+            {
+                var fromEnv = Environment.GetEnvironmentVariable("RetroArr_SAVESTATES_PATH");
+                if (fromEnv != null) return fromEnv;
+                var besideProgram = Path.Combine(AppContext.BaseDirectory, "savestates");
+                return Directory.Exists(besideProgram) ? besideProgram : Path.Combine(_configService.GetConfigDirectory(), "savestates");
+            }
+        }
 
-        private static readonly string EmulatorJsPath = Environment.GetEnvironmentVariable("RetroArr_EMULATORJS_PATH") 
-            ?? Path.Combine("/app/config", "emulatorjs");
+        private string EmulatorJsPath => Environment.GetEnvironmentVariable("RetroArr_EMULATORJS_PATH")
+            ?? Path.Combine(_configService.GetConfigDirectory(), "emulatorjs");
 
-        private static readonly HttpClient _httpClient = new HttpClient();
+        // GitHub refuses requests without a User-Agent
+        private static readonly HttpClient _httpClient = new HttpClient { DefaultRequestHeaders = { { "User-Agent", "RetroArr/1.0" } } };
 
         // EmulatorJS CDN base for the on-demand asset proxy and the install endpoint.
         // Overridable via env for pinning; defaults to the "latest" channel (the
         // "stable" channel is deprecated). Cores are named by their libretro core
         // (e.g. cores/fceumm-wasm.data), which EmulatorJS resolves at runtime.
-        private static readonly string EmulatorJsCdnBase =
+        private static string EmulatorJsCdnBase =>
             (Environment.GetEnvironmentVariable("RETROARR_EMULATORJS_CDN")?.TrimEnd('/'))
             ?? "https://cdn.emulatorjs.org/latest/data";
         private const string EmulatorJsGitHubApi = "https://api.github.com/repos/EmulatorJS/EmulatorJS/releases/latest";
@@ -788,7 +799,17 @@ a {{ color:#89b4fa; }}
                     {
                         Directory.CreateDirectory(dir);
                     }
-                    await System.IO.File.WriteAllBytesAsync(fullPath, content);
+                    // Under a name of its own first: a write that stops halfway must not be served from then on
+                    var tmp = $"{fullPath}.{Guid.NewGuid():N}.tmp";
+                    try
+                    {
+                        await System.IO.File.WriteAllBytesAsync(tmp, content);
+                        System.IO.File.Move(tmp, fullPath, true);
+                    }
+                    finally
+                    {
+                        System.IO.File.Delete(tmp);
+                    }
                     _logger.Info($"[EmulatorJS] Cached: {path} ({content.Length} bytes)");
                     
                     var contentType = GetAssetContentType(path);
@@ -899,7 +920,6 @@ a {{ color:#89b4fa; }}
         {
             try
             {
-                _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("RetroArr/1.0");
                 var response = await _httpClient.GetStringAsync(EmulatorJsGitHubApi);
                 var json = JsonDocument.Parse(response);
                 var latestVersion = json.RootElement.GetProperty("tag_name").GetString();
@@ -933,10 +953,14 @@ a {{ color:#89b4fa; }}
         [HttpPost("install")]
         public async Task<ActionResult> InstallEmulatorJs([FromQuery] string? version = null)
         {
+            var installDir = EmulatorJsPath;
+            var backupPath = installDir + ".backup";
+            var staging = installDir + ".new";
             try
             {
-                _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("RetroArr/1.0");
-                
+                // An install that was killed between its two moves left only the backup
+                if (!Directory.Exists(installDir) && Directory.Exists(backupPath)) Directory.Move(backupPath, installDir);
+
                 // Get version from CDN
                 var cdnBase = EmulatorJsCdnBase;
                 var versionJson = await _httpClient.GetStringAsync($"{cdnBase}/version.json");
@@ -945,50 +969,19 @@ a {{ color:#89b4fa; }}
                 
                 _logger.Info($"[EmulatorJS] Installing version {version} from CDN");
 
-                // Backup existing installation
-                if (Directory.Exists(EmulatorJsPath))
-                {
-                    var backupPath = EmulatorJsPath + ".backup";
-                    if (Directory.Exists(backupPath))
-                    {
-                        Directory.Delete(backupPath, true);
-                    }
-                    Directory.Move(EmulatorJsPath, backupPath);
-                }
+                // Built beside the installed one, which stays in place until everything is there
+                if (Directory.Exists(staging)) Directory.Delete(staging, true);
+                Directory.CreateDirectory(Path.Combine(staging, "cores"));
+                Directory.CreateDirectory(Path.Combine(staging, "localization"));
 
-                // Create EmulatorJS directory structure
-                Directory.CreateDirectory(EmulatorJsPath);
-                Directory.CreateDirectory(Path.Combine(EmulatorJsPath, "cores"));
-                Directory.CreateDirectory(Path.Combine(EmulatorJsPath, "localization"));
-
-                // Essential files to download from CDN
-                var essentialFiles = new[]
+                // The player can't start without these; everything else is fetched on demand by the asset proxy
+                foreach (var file in new[] { "loader.js", "emulator.min.js", "emulator.min.css", "version.json" })
                 {
-                    "loader.js",
-                    "emulator.min.js",
-                    "emulator.min.css",
-                    "version.json",
-                    "GameManager.js",
-                    "gamepad.js",
-                    "nipplejs.js",
-                    "shaders.js",
-                    "storage.js",
-                    "socket.io.min.js"
-                };
-
-                // Download essential files
-                foreach (var file in essentialFiles)
-                {
-                    try
-                    {
-                        var content = await _httpClient.GetByteArrayAsync($"{cdnBase}/{file}");
-                        await System.IO.File.WriteAllBytesAsync(Path.Combine(EmulatorJsPath, file), content);
-                        _logger.Info($"[EmulatorJS] Downloaded: {file}");
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.Warn($"[EmulatorJS] Warning: Could not download {file}: {ex.Message}");
-                    }
+                    byte[] content;
+                    try { content = await _httpClient.GetByteArrayAsync($"{cdnBase}/{file}"); }
+                    catch (Exception ex) { throw new IOException($"could not download {file}: {ex.Message}", ex); }
+                    await System.IO.File.WriteAllBytesAsync(Path.Combine(staging, file), content);
+                    _logger.Info($"[EmulatorJS] Downloaded: {file}");
                 }
 
                 // Download common localization files
@@ -998,7 +991,7 @@ a {{ color:#89b4fa; }}
                     try
                     {
                         var content = await _httpClient.GetByteArrayAsync($"{cdnBase}/localization/{loc}");
-                        await System.IO.File.WriteAllBytesAsync(Path.Combine(EmulatorJsPath, "localization", loc), content);
+                        await System.IO.File.WriteAllBytesAsync(Path.Combine(staging, "localization", loc), content);
                         _logger.Info($"[EmulatorJS] Downloaded localization: {loc}");
                     }
                     catch
@@ -1008,27 +1001,37 @@ a {{ color:#89b4fa; }}
                 }
 
                 // Save version info
-                await System.IO.File.WriteAllTextAsync(
-                    Path.Combine(EmulatorJsPath, "version.txt"), 
-                    version
-                );
+                await System.IO.File.WriteAllTextAsync(Path.Combine(staging, "version.txt"), version);
+
+                if (Directory.Exists(installDir))
+                {
+                    KeepFiles(installDir, staging, sameVersion: CdnVersion(installDir) == version);
+                    if (Directory.Exists(backupPath)) Directory.Delete(backupPath, true);
+                    Directory.Move(installDir, backupPath);
+                }
+                try { Directory.Move(staging, installDir); }
+                catch
+                {
+                    if (Directory.Exists(backupPath)) Directory.Move(backupPath, installDir);
+                    throw;
+                }
 
                 // Remove backup on success
-                var oldBackup = EmulatorJsPath + ".backup";
-                if (Directory.Exists(oldBackup))
+                if (Directory.Exists(backupPath))
                 {
-                    Directory.Delete(oldBackup, true);
+                    try { Directory.Delete(backupPath, true); }
+                    catch (Exception ex) { _logger.Warn($"[EmulatorJS] Could not remove {backupPath}: {ex.Message}"); }
                 }
 
                 // Log what was installed
-                var installedFiles = Directory.GetFiles(EmulatorJsPath, "*.*", SearchOption.AllDirectories).Length;
+                var installedFiles = Directory.GetFiles(installDir, "*.*", SearchOption.AllDirectories).Length;
                 _logger.Info($"[EmulatorJS] Installed: {installedFiles} files");
 
                 return Ok(new
                 {
                     message = $"EmulatorJS {version} installed. Cores download on demand.",
                     version,
-                    path = EmulatorJsPath,
+                    path = installDir,
                     files = installedFiles,
                     note = "Emulator cores are downloaded automatically when needed from CDN"
                 });
@@ -1036,17 +1039,10 @@ a {{ color:#89b4fa; }}
             catch (Exception ex)
             {
                 _logger.Error($"[EmulatorJS] Install failed: {ex.Message}");
-                
-                // Restore backup on failure
-                var backupPath = EmulatorJsPath + ".backup";
-                if (Directory.Exists(backupPath))
-                {
-                    if (Directory.Exists(EmulatorJsPath))
-                    {
-                        Directory.Delete(EmulatorJsPath, true);
-                    }
-                    Directory.Move(backupPath, EmulatorJsPath);
-                }
+
+                // The installed one was never touched
+                try { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+                catch (Exception cleanupEx) { _logger.Warn($"[EmulatorJS] Could not remove {staging}: {cleanupEx.Message}"); }
 
                 return StatusCode(500, new { error = $"Failed to install EmulatorJS: {ex.Message}" });
             }
@@ -1091,20 +1087,38 @@ a {{ color:#89b4fa; }}
             };
         }
 
-        private static void CopyDirectory(string sourceDir, string destDir)
+        // version.txt says "stable" in the Docker image, version.json is the CDN's own
+        private static string? CdnVersion(string dir)
         {
-            Directory.CreateDirectory(destDir);
-
-            foreach (var file in Directory.GetFiles(sourceDir))
+            try
             {
-                var destFile = Path.Combine(destDir, Path.GetFileName(file));
-                System.IO.File.Copy(file, destFile, true);
+                using var json = JsonDocument.Parse(System.IO.File.ReadAllText(Path.Combine(dir, "version.json")));
+                return json.RootElement.GetProperty("version").GetString();
             }
+            catch { return null; }
+        }
 
-            foreach (var dir in Directory.GetDirectories(sourceDir))
+        // Folders the asset proxy fills from the CDN; a core only runs with the version it came with
+        private static readonly string[] CdnFolders = { "cores", "compression", "localization", "src" };
+        private static readonly string[] CdnRootExtensions = { ".js", ".css", ".json", ".wasm", ".data" };
+
+        // Copies what the update did not bring itself: files the user added (a bios folder), and for the
+        // same version the cached CDN files as well
+        private static void KeepFiles(string from, string to, bool sameVersion)
+        {
+            foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
             {
-                var destSubDir = Path.Combine(destDir, Path.GetFileName(dir));
-                CopyDirectory(dir, destSubDir);
+                var relative = Path.GetRelativePath(from, file);
+                var parts = relative.Split(Path.DirectorySeparatorChar);
+                var fromCdn = parts.Length > 1
+                    ? CdnFolders.Contains(parts[0])
+                    : CdnRootExtensions.Contains(Path.GetExtension(file).ToLowerInvariant());
+                if ((fromCdn && !sameVersion) || file.EndsWith(".tmp", StringComparison.Ordinal)) continue;
+
+                var target = Path.Combine(to, relative);
+                if (System.IO.File.Exists(target)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                System.IO.File.Copy(file, target);
             }
         }
     }

@@ -74,15 +74,13 @@ namespace RetroArr.Host
                 _logPath = Path.Combine(Path.GetTempPath(), "RetroArr_startup.log");
                 Log("=== RetroArr Startup Started ===");
 
-                // LibUsb logic removed (Moved to RetroArr.UsbHelper)
-
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
                 {
                     Args = args,
                     ContentRootPath = exePath
                 });
             // Add services
-            builder.Services.AddControllers()
+            builder.Services.AddControllers(options => options.Filters.Add(new RetroArr.Api.V3.Settings.ConfigurationSaveExceptionFilter()))
                 .AddApplicationPart(typeof(RetroArr.Api.V3.Games.GameController).Assembly)
                 .AddNewtonsoftJson(options => {
                      options.SerializerSettings.ReferenceLoopHandling = Newtonsoft.Json.ReferenceLoopHandling.Ignore;
@@ -258,7 +256,8 @@ namespace RetroArr.Host
 
             // Post-Download Management
             builder.Services.AddSingleton(new RetroArr.Core.Download.DownloadPlatformTracker(configService.GetConfigDirectory()));
-            builder.Services.AddSingleton(new RetroArr.Core.Download.TrackedDownloads.TrackedDownloadService(configService.GetConfigDirectory()));
+            builder.Services.AddSingleton(sp => new RetroArr.Core.Download.TrackedDownloads.TrackedDownloadService(configService.GetConfigDirectory(),
+                sp.GetRequiredService<RetroArr.Core.Notifications.WebhookQueue>()));
             builder.Services.AddSingleton<RetroArr.Core.Download.PostDownloadProcessor>();
             builder.Services.AddSingleton<RetroArr.Core.Download.TrackedDownloads.CompletedDownloadService>();
             builder.Services.AddSingleton<RetroArr.Core.Download.DownloadMonitorService>();
@@ -298,6 +297,8 @@ namespace RetroArr.Host
 
             // Webhook Notifications
             builder.Services.AddScoped<RetroArr.Core.Notifications.IWebhookService, RetroArr.Core.Notifications.WebhookService>();
+            builder.Services.AddSingleton<RetroArr.Core.Notifications.WebhookQueue>();
+            builder.Services.AddHostedService(sp => sp.GetRequiredService<RetroArr.Core.Notifications.WebhookQueue>());
 
             // Launch Services
             builder.Services.AddSingleton<RetroArr.Core.Launcher.ILaunchStrategy, RetroArr.Core.Launcher.SteamLaunchStrategy>();
@@ -370,20 +371,7 @@ namespace RetroArr.Host
                 {
                     // PROFESSIONAL: Try a fixed range of ports first, then fallback to dynamic
                     // This is more professional than total randomness as it helps with firewall rules.
-                    int[] preferredPorts = { 5002, 5003, 5004, 5005 };
-                    bool bound = false;
-                    foreach (var port in preferredPorts)
-                    {
-                        try {
-                            serverOptions.Listen(System.Net.IPAddress.Loopback, port);
-                            bound = true;
-                            break;
-                        } catch { }
-                    }
-                    
-                    if (!bound) {
-                        serverOptions.Listen(System.Net.IPAddress.Loopback, 0); // Total fallback
-                    }
+                    serverOptions.Listen(System.Net.IPAddress.Loopback, LoopbackPort.FirstFree(5002, 5003, 5004, 5005));
                 });
             }
             // ELSE: Let Kestrel use default config (ASPNETCORE_URLS) which is ideal for Docker
@@ -537,6 +525,7 @@ namespace RetroArr.Host
 
             var progressNotifier = app.Services.GetRequiredService<RetroArr.SignalR.IProgressNotifier>();
             var scannerForHub = app.Services.GetRequiredService<MediaScannerService>();
+            var webhookQueue = app.Services.GetRequiredService<RetroArr.Core.Notifications.WebhookQueue>();
 
             void Fire(System.Threading.Tasks.Task task, string label)
             {
@@ -551,6 +540,7 @@ namespace RetroArr.Host
             {
                 Fire(progressNotifier.ScanFinishedAsync(gamesAdded), "scanFinished");
                 Fire(progressNotifier.LibraryUpdatedAsync(), "libraryUpdated");
+                webhookQueue.Post(RetroArr.Core.Notifications.WebhookEvents.OnScanCompleted, new { gamesAdded });
             };
             // Notify once per scanned folder that added or linked games, not
             // per game, to avoid flooding the frontend with SignalR events.
@@ -585,18 +575,11 @@ namespace RetroArr.Host
             {
                 try
                 {
-                    if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))
-                    {
-                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd", $"/c start {url}") { CreateNoWindow = true });
-                    }
-                    else if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Linux))
-                    {
-                        System.Diagnostics.Process.Start("xdg-open", url);
-                    }
-                    else if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX))
-                    {
-                        System.Diagnostics.Process.Start("open", url);
-                    }
+                    var startInfo = RetroArr.Core.Launcher.BrowserLauncher.StartInfo(url, OperatingSystem.IsWindows(), OperatingSystem.IsMacOS());
+                    if (startInfo == null)
+                        Console.WriteLine("Not opened in the browser: only http, https and magnet links are allowed.");
+                    else
+                        System.Diagnostics.Process.Start(startInfo);
                 }
                 catch (Exception ex)
                 {

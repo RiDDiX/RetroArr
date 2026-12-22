@@ -19,7 +19,7 @@ namespace RetroArr.Core.Wishlist
 
         // First refresh fires ~30s after boot so the app finishes settling
         // before hammering an external API.
-        private static readonly TimeSpan StartupDelay = TimeSpan.FromSeconds(30);
+        private readonly TimeSpan _startupDelay = TimeSpan.FromSeconds(30);
 
         public WishlistPricePollerService(IServiceScopeFactory scopeFactory)
         {
@@ -61,7 +61,7 @@ namespace RetroArr.Core.Wishlist
                 return;
             }
 
-            try { await Task.Delay(StartupDelay, stoppingToken).ConfigureAwait(false); }
+            try { await Task.Delay(_startupDelay, stoppingToken).ConfigureAwait(false); }
             catch (TaskCanceledException) { return; }
 
             var interval = ReadInterval();
@@ -77,7 +77,8 @@ namespace RetroArr.Core.Wishlist
                     var summary = await service.RefreshAllAsync(country, stoppingToken).ConfigureAwait(false);
                     _logger.Info($"[Wishlist] auto-refresh: checked={summary.Checked} updated={summary.Updated} dropped={summary.Dropped} target_reached={summary.TargetReached} failed={summary.Failed}");
                 }
-                catch (TaskCanceledException) { break; }
+                // An HTTP timeout is a TaskCanceledException too, and must not end the poller
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                 catch (Exception ex)
                 {
                     _logger.Warn($"[Wishlist] auto-refresh tick failed: {ex.Message}");

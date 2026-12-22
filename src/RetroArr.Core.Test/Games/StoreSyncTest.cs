@@ -1,14 +1,21 @@
+using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using RetroArr.Api.V3.Settings;
 using RetroArr.Api.V3.Steam;
+using RetroArr.Core.Configuration;
 using RetroArr.Core.Data;
 using RetroArr.Core.Games;
+using RetroArr.Core.Test.Gog;
 
 namespace RetroArr.Core.Test.Games
 {
@@ -92,21 +99,92 @@ namespace RetroArr.Core.Test.Games
             Assert.That(find(1, null), Is.Null);
         }
 
-        [Test]
-        public void GogMatcher_LinksAGogIdAnywhere_AndATitleOnlyOnTheGogPlatform()
+        // GOG's token, library and details, as POST gog/sync asks for them
+        private sealed class FakeGog : HttpMessageHandler
         {
-            const int Snes = 41;
-            var snesDoom = new Game { Id = 1, Title = "Doom", PlatformId = Snes };
-            var gogWitcher = new Game { Id = 2, Title = "The Witcher", PlatformId = Gog };
-            var gogQuake = new Game { Id = 3, Title = "Quake", PlatformId = Gog };
-            var gogQuakeAgain = new Game { Id = 4, Title = "QUAKE", PlatformId = Gog, Region = "EU" };
-            var ps2Witcher = new Game { Id = 5, Title = "The Witcher", PlatformId = Ps2, GogId = "1207658924" };
-            var find = SettingsController.GogMatcher(new[] { snesDoom, gogWitcher, gogQuake, gogQuakeAgain, ps2Witcher });
+            private readonly string _library;
+            public FakeGog(params (long Id, string Title)[] owned) =>
+                _library = JsonSerializer.Serialize(new { totalPages = 1, products = owned.Select(o => new { id = o.Id, title = o.Title, isGame = true }) });
 
-            Assert.That(find("1207658753", "DOOM"), Is.Null, "a same-named game on another platform is another game");
-            Assert.That(find("1207659189", "quake"), Is.SameAs(gogQuake), "the first row by id");
-            Assert.That(find("1207658924", "The Witcher"), Is.SameAs(ps2Witcher), "the GOG id wins over a title, as GogController skips a known id");
-            Assert.That(find("1", null), Is.Null);
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+                Task.FromResult(request.RequestUri!.AbsolutePath switch
+                {
+                    "/token" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"access_token\":\"a\",\"expires_in\":3600}") },
+                    "/account/getFilteredProducts" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(_library) },
+                    _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+                });
+        }
+
+        private async Task<(int Added, int Skipped)> SyncGog(params (long Id, string Title)[] owned)
+        {
+            var root = Path.Combine(Path.GetTempPath(), "retroarr_gogsync_" + Path.GetRandomFileName());
+            Directory.CreateDirectory(Path.Combine(root, "config"));
+            try
+            {
+                var config = new ConfigurationService(root);
+                config.SaveGogSettings(new GogSettings { RefreshToken = "refresh" });
+                using var ctx = new RetroArrDbContext(_db);
+                var result = await new FakeGogController(config, ctx, new SqliteGameRepository(new DbFactory(_db)), new FakeGog(owned)).SyncLibrary();
+                Assert.That(result, Is.InstanceOf<OkObjectResult>(), (result as ObjectResult)?.Value?.ToString());
+                var body = JObject.FromObject(((OkObjectResult)result).Value!);
+                return ((int)body["added"]!, (int)body["skipped"]!);
+            }
+            finally
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+
+        private Game[] Games()
+        {
+            using var ctx = new RetroArrDbContext(_db);
+            return ctx.Games.AsNoTracking().OrderBy(g => g.Id).ToArray();
+        }
+
+        [Test]
+        public async Task GogSync_LinksAGogIdAnywhere_AndATitleOnlyOnTheGogPlatform()
+        {
+            Add(new Game { Id = 1, Title = "Doom", PlatformId = Ps2 },
+                new Game { Id = 2, Title = "The Witcher", PlatformId = Gog },
+                new Game { Id = 3, Title = "Quake", PlatformId = Gog, Monitored = true },
+                new Game { Id = 4, Title = "QUAKE", PlatformId = Gog, Region = "EU" },
+                new Game { Id = 5, Title = "The Witcher", PlatformId = Ps2, GogId = "1207658924" });
+
+            var (added, skipped) = await SyncGog((1207658753, "DOOM"), (1207659189, "quake"), (1207658924, "The Witcher"));
+
+            Assert.That((added, skipped), Is.EqualTo((1, 2)));
+            var games = Games();
+            Assert.That(games.Select(g => (g.Id, g.PlatformId, g.GogId)), Is.EqualTo(new[]
+            {
+                (1, Ps2, (string?)null), // a same-named game on another platform is another game
+                (2, Gog, null),          // the GOG id wins over a title
+                (3, Gog, "1207659189"),  // the first row by id, whatever the case
+                (4, Gog, null),
+                (5, Ps2, "1207658924"),
+                (6, Gog, "1207658753")
+            }));
+            Assert.That((games[2].Title, games[2].Monitored, games[2].IsExternal), Is.EqualTo(("Quake", true, true)));
+            Assert.That((games[5].Title, games[5].Monitored, games[5].IsExternal, games[5].Status), Is.EqualTo(("DOOM", false, true, GameStatus.Released)));
+
+            Assert.That(await SyncGog((1207658753, "DOOM"), (1207659189, "quake"), (1207658924, "The Witcher")), Is.EqualTo((0, 3)));
+        }
+
+        [Test]
+        public async Task GogSync_AGameWithFiles_StaysALibraryGame()
+        {
+            Add(new Game { Id = 1, Title = "Quake", PlatformId = Gog, Path = "/library/gog/Quake", Status = GameStatus.Downloaded });
+
+            await SyncGog((1207659189, "Quake"));
+
+            var game = Games().Single();
+            Assert.That((game.GogId, game.IsExternal, game.Path, game.Status), Is.EqualTo(("1207659189", false, "/library/gog/Quake", GameStatus.Downloaded)));
+        }
+
+        [Test]
+        public async Task GogSync_TwoOwnedProductsWithOneTitle_AreOneRow()
+        {
+            Assert.That(await SyncGog((1, "Flashback"), (2, "FLASHBACK")), Is.EqualTo((1, 1)));
+            Assert.That(Games().Single().GogId, Is.EqualTo("2"));
         }
 
         [Test]

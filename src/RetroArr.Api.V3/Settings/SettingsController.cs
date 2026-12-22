@@ -1,6 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using RetroArr.Core.Data;
 using RetroArr.Core.Prowlarr;
 using RetroArr.Core.Configuration;
 using RetroArr.Core.MetadataSource;
@@ -16,6 +14,7 @@ using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Diagnostics.CodeAnalysis;
+using static RetroArr.Api.V3.Settings.SecretMask;
 
 namespace RetroArr.Api.V3.Settings
 {
@@ -35,7 +34,6 @@ namespace RetroArr.Api.V3.Settings
         private readonly SteamClient _steamClient;
         private readonly IGameRepository _gameRepository;
         private readonly GogDownloadTracker _gogDownloadTracker;
-        private readonly RetroArrDbContext _context;
 
         public SettingsController(
             ProwlarrSettings prowlarrSettings, 
@@ -44,8 +42,7 @@ namespace RetroArr.Api.V3.Settings
             IGameMetadataServiceFactory metadataServiceFactory,
             SteamClient steamClient,
             IGameRepository gameRepository,
-            GogDownloadTracker gogDownloadTracker,
-            RetroArrDbContext context)
+            GogDownloadTracker gogDownloadTracker)
         {
             _prowlarrSettings = prowlarrSettings;
             _jackettSettings = jackettSettings;
@@ -54,28 +51,26 @@ namespace RetroArr.Api.V3.Settings
             _steamClient = steamClient;
             _gameRepository = gameRepository;
             _gogDownloadTracker = gogDownloadTracker;
-            _context = context;
         }
 
         [HttpPost("prowlarr")]
         public IActionResult SaveProwlarrSettings([FromBody] ProwlarrSettings request)
         {
             // Merge: keep existing secret if the request sends the masked placeholder
-            if (IsMaskedOrEmpty(request.ApiKey))
-            {
-                var existing = _configService.LoadProwlarrSettings();
-                request.ApiKey = existing.ApiKey;
-            }
+            var existing = _configService.LoadProwlarrSettings();
+            if (!TryFillIn(request.ApiKey, existing.ApiKey, SameServer(request.Url, existing.Url), out var apiKey))
+                return BadRequest(new { success = false, message = "The Prowlarr address changed, re-enter the API key." });
+            request.ApiKey = apiKey;
+
+            _logger.Info($"[Settings] Saving Prowlarr Settings. ENABLED = {request.Enabled}");
+
+            // Save to persistent storage; throws when that fails, and then nothing changed
+            _configService.SaveProwlarrSettings(request);
 
             // Update the injected singleton so other services see the change immediately
             _prowlarrSettings.Url = request.Url;
             _prowlarrSettings.ApiKey = request.ApiKey;
             _prowlarrSettings.Enabled = request.Enabled;
-            
-            _logger.Info($"[Settings] Saving Prowlarr Settings. ENABLED = {request.Enabled}");
-
-            // Save to persistent storage
-            _configService.SaveProwlarrSettings(request);
 
             return Ok(new { success = true });
         }
@@ -97,21 +92,20 @@ namespace RetroArr.Api.V3.Settings
         public IActionResult SaveJackettSettings([FromBody] JackettSettings request)
         {
             // Merge: keep existing secret if the request sends the masked placeholder
-            if (IsMaskedOrEmpty(request.ApiKey))
-            {
-                var existing = _configService.LoadJackettSettings();
-                request.ApiKey = existing.ApiKey;
-            }
+            var existing = _configService.LoadJackettSettings();
+            if (!TryFillIn(request.ApiKey, existing.ApiKey, SameServer(request.Url, existing.Url), out var apiKey))
+                return BadRequest(new { success = false, message = "The Jackett address changed, re-enter the API key." });
+            request.ApiKey = apiKey;
+
+            _logger.Info($"[Settings] Saving Jackett Settings. ENABLED = {request.Enabled}");
+
+            // Save to persistent storage; throws when that fails, and then nothing changed
+            _configService.SaveJackettSettings(request);
 
             // Update the injected singleton so other services see the change immediately
             _jackettSettings.Url = request.Url;
             _jackettSettings.ApiKey = request.ApiKey;
             _jackettSettings.Enabled = request.Enabled;
-            
-            _logger.Info($"[Settings] Saving Jackett Settings. ENABLED = {request.Enabled}");
-
-            // Save to persistent storage
-            _configService.SaveJackettSettings(request);
 
             return Ok(new { success = true });
         }
@@ -294,7 +288,7 @@ namespace RetroArr.Api.V3.Settings
             if (steamGames.Count == 0)
             {
                 _isSyncingSteam = false;
-                return Ok(new { success = true, message = "Steam library is empty. Nothing to sync.", count = 0 });
+                return Ok(new { success = true, message = "Steam returned no games: the library is empty, or the game details of the profile are private. Nothing to sync.", count = 0 });
             }
 
             // Reset progress and start background processing
@@ -562,7 +556,12 @@ namespace RetroArr.Api.V3.Settings
         public IActionResult SaveProxySettings([FromBody] RetroArr.Core.Configuration.ProxySettings request)
         {
             var existing = _configService.LoadProxySettings();
-            if (IsMaskedOrEmpty(request.Password)) request.Password = existing.Password;
+            var sameServer = string.IsNullOrWhiteSpace(request.Host)
+                || (string.Equals(request.Type, existing.Type, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(request.Host, existing.Host, StringComparison.OrdinalIgnoreCase) && request.Port == existing.Port);
+            if (!TryFillIn(request.Password, existing.Password, sameServer, out var password))
+                return BadRequest(new { success = false, message = "The proxy address changed, re-enter the password." });
+            request.Password = password;
 
             _configService.SaveProxySettings(request);
             RetroArr.Core.Configuration.ProxyConfigurator.Instance.Update(request);
@@ -790,119 +789,6 @@ namespace RetroArr.Api.V3.Settings
             return Ok(new { success = true, message = $"GOG settings cleared and {deletedCount} games removed." });
         }
 
-        [HttpPost("gog/sync")]
-        public async Task<IActionResult> SyncGogLibrary()
-        {
-            try
-            {
-                var settings = _configService.LoadGogSettings();
-                if (!settings.IsConfigured)
-                    return BadRequest(new { success = false, message = "GOG not configured" });
-
-                var client = new GogClient(settings.RefreshToken);
-                
-                // Set access token if available
-                if (!string.IsNullOrEmpty(settings.AccessToken))
-                {
-                    client.SetAccessToken(settings.AccessToken, 3600);
-                }
-
-                var gogGames = await client.GetOwnedGamesAsync();
-                // Only the rows the matching reads; GogId has no index, so one read instead of a scan per owned title
-                var findExisting = GogMatcher(await _context.Games.AsNoTracking()
-                    .Where(g => g.GogId != null || g.PlatformId == PlatformDefinitions.GogPlatformId)
-                    .OrderBy(g => g.Id)
-                    .Select(g => new Game { Id = g.Id, Title = g.Title, PlatformId = g.PlatformId, GogId = g.GogId })
-                    .ToListAsync());
-                
-                int addedCount = 0;
-                var metadataService = _metadataServiceFactory.CreateService();
-
-                foreach (var gogGame in gogGames.Where(g => g.IsGame))
-                {
-                    var existingGame = findExisting(gogGame.Id.ToString(), gogGame.Title);
-
-                    if (existingGame != null)
-                    {
-                        // Update existing game if it doesn't have the GogId
-                        if (string.IsNullOrEmpty(existingGame.GogId) || existingGame.GogId != gogGame.Id.ToString())
-                        {
-                            await _gameRepository.UpdateFieldsAsync(existingGame.Id, g => g.GogId = gogGame.Id.ToString());
-                            _logger.Info($"[GogSync] Linked '{existingGame.Title}' to GOG ID: {gogGame.Id}");
-                        }
-                    }
-                    else
-                    {
-                        var newGame = new Game
-                        {
-                            Title = gogGame.Title,
-                            GogId = gogGame.Id.ToString(),
-                            Added = DateTime.UtcNow,
-                            Status = GameStatus.Announced,
-                            Monitored = true,
-                            PlatformId = PlatformDefinitions.GogPlatformId,
-                            IsExternal = true,
-                            Images = new GameImages
-                            {
-                                CoverUrl = gogGame.GetCoverUrl(),
-                                BackgroundUrl = gogGame.GetBackgroundUrl()
-                            }
-                        };
-
-                        // Enrich with IGDB Metadata
-                        try 
-                        {
-                            var searchResults = await metadataService.SearchGamesAsync(gogGame.Title);
-                            var match = searchResults.FirstOrDefault();
-                            
-                            if (match != null)
-                            {
-                                newGame.IgdbId = match.IgdbId;
-                                newGame.Overview = match.Overview;
-                                if (match.Images?.CoverUrl != null)
-                                    newGame.Images.CoverUrl = match.Images.CoverUrl;
-                                if (match.Images?.BackgroundUrl != null)
-                                    newGame.Images.BackgroundUrl = match.Images.BackgroundUrl;
-                                newGame.Genres = match.Genres;
-                                newGame.Developer = match.Developer;
-                                newGame.Publisher = match.Publisher;
-                                newGame.ReleaseDate = match.ReleaseDate;
-                                newGame.Year = match.Year;
-                                newGame.Rating = match.Rating;
-                            }
-                        }
-                        catch (Exception)
-                        {
-                            // Ignore enrichment failures
-                        }
-
-                        await _gameRepository.AddAsync(newGame);
-                        addedCount++;
-                    }
-                }
-
-                return Ok(new { success = true, message = $"Synced {gogGames.Count} games. Added {addedCount} new games.", count = addedCount });
-            }
-            catch (Exception ex)
-            {
-                return BadRequest(new { success = false, message = ex.Message });
-            }
-        }
-
-        // The row an owned GOG title belongs to, as in GogController: the one with its GOG id on any platform, else the
-        // same title on the GOG platform (a same-named SNES or PS1 game is another game). The first row by id wins.
-        public static Func<string, string?, Game?> GogMatcher(IEnumerable<Game> rows)
-        {
-            var byGogId = new Dictionary<string, Game>(StringComparer.Ordinal);
-            var byTitle = new Dictionary<string, Game>(StringComparer.OrdinalIgnoreCase);
-            foreach (var row in rows)
-            {
-                if (!string.IsNullOrEmpty(row.GogId)) byGogId.TryAdd(row.GogId, row);
-                if (row.PlatformId == PlatformDefinitions.GogPlatformId) byTitle.TryAdd(row.Title, row);
-            }
-            return (gogId, title) => byGogId.GetValueOrDefault(gogId) ?? (title == null ? null : byTitle.GetValueOrDefault(title));
-        }
-
         [HttpGet("gog/downloads/{gogId}")]
         public async Task<IActionResult> GetGogGameDownloads(string gogId)
         {
@@ -920,12 +806,12 @@ namespace RetroArr.Api.V3.Settings
                 // Always refresh the access token before API calls (tokens expire quickly)
                 _logger.Info("[GOG] Refreshing access token...");
                 var refreshed = await client.RefreshTokenAsync(GogClient.GalaxyClientId, GogClient.GalaxyClientSecret);
-                _configService.SaveGogRefreshToken(client.RefreshToken);
                 if (!refreshed)
                 {
                     _logger.Error("[GOG] Failed to refresh access token");
                     return BadRequest(new { success = false, message = "Failed to authenticate with GOG. Please re-authenticate in Settings -> GOG." });
                 }
+                _configService.SaveGogRefreshToken(client.RefreshToken);
                 _logger.Info("[GOG] access token refreshed");
 
                 var downloads = await client.GetGameDownloadsAsync(gogId);
@@ -965,20 +851,6 @@ namespace RetroArr.Api.V3.Settings
         {
             _gogDownloadTracker.Remove(trackId);
             return Ok(new { message = "Removed" });
-        }
-
-        private const string MaskedPlaceholder = "••••••••";
-
-        private static string MaskSecret(string? value)
-        {
-            if (string.IsNullOrWhiteSpace(value)) return string.Empty;
-            if (value.Length <= 4) return MaskedPlaceholder;
-            return value[..2] + MaskedPlaceholder + value[^2..];
-        }
-
-        private static bool IsMaskedOrEmpty(string? value)
-        {
-            return string.IsNullOrWhiteSpace(value) || value.Contains(MaskedPlaceholder);
         }
     }
 }

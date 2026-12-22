@@ -42,6 +42,8 @@ namespace RetroArr.Core.MetadataSource.TheGamesDb
         private Dictionary<int, string>? _developerCache;
         private Dictionary<int, string>? _publisherCache;
         private readonly SemaphoreSlim _refLock = new SemaphoreSlim(1, 1);
+        // After a failed fetch the lists are not asked for again before this
+        internal DateTime ReferenceRetryAt { get; set; }
 
         public TheGamesDbClient(HttpClient httpClient, string? apiKey)
         {
@@ -203,7 +205,8 @@ namespace RetroArr.Core.MetadataSource.TheGamesDb
             }
         }
 
-        // reference data: small, rarely changing. fetch once, cache for service lifetime
+        // reference data: small, rarely changing. fetch once, cache for service lifetime; a failed fetch is tried again
+        // after a few minutes
         public async Task EnsureReferenceDataAsync()
         {
             if (!IsConfigured) return;
@@ -212,12 +215,15 @@ namespace RetroArr.Core.MetadataSource.TheGamesDb
             await _refLock.WaitAsync();
             try
             {
+                if (DateTime.UtcNow < ReferenceRetryAt) return;
                 if (_genreCache == null)
                     _genreCache = await FetchReferenceAsync("/v1/Genres", "genres");
                 if (_developerCache == null)
                     _developerCache = await FetchReferenceAsync("/v1/Developers", "developers");
                 if (_publisherCache == null)
                     _publisherCache = await FetchReferenceAsync("/v1/Publishers", "publishers");
+                if (_genreCache == null || _developerCache == null || _publisherCache == null)
+                    ReferenceRetryAt = DateTime.UtcNow.AddMinutes(5);
             }
             finally
             {
@@ -229,19 +235,20 @@ namespace RetroArr.Core.MetadataSource.TheGamesDb
         public string ResolveDeveloper(int id) => _developerCache != null && _developerCache.TryGetValue(id, out var n) ? n : string.Empty;
         public string ResolvePublisher(int id) => _publisherCache != null && _publisherCache.TryGetValue(id, out var n) ? n : string.Empty;
 
-        private async Task<Dictionary<int, string>> FetchReferenceAsync(string path, string node)
+        // null when the list could not be read
+        private async Task<Dictionary<int, string>?> FetchReferenceAsync(string path, string node)
         {
             var dict = new Dictionary<int, string>();
             try
             {
                 var url = $"{BaseUrl}{path}?apikey={Uri.EscapeDataString(_apiKey)}";
                 var response = await _httpClient.GetAsync(url);
-                if (!response.IsSuccessStatusCode) return dict;
+                if (!response.IsSuccessStatusCode) return null;
                 var body = await response.Content.ReadAsStringAsync();
 
                 using var doc = JsonDocument.Parse(body);
-                if (!doc.RootElement.TryGetProperty("data", out var data)) return dict;
-                if (!data.TryGetProperty(node, out var entries) || entries.ValueKind != JsonValueKind.Object) return dict;
+                if (!doc.RootElement.TryGetProperty("data", out var data)) return null;
+                if (!data.TryGetProperty(node, out var entries) || entries.ValueKind != JsonValueKind.Object) return null;
 
                 foreach (var prop in entries.EnumerateObject())
                 {
@@ -256,7 +263,7 @@ namespace RetroArr.Core.MetadataSource.TheGamesDb
             {
                 _logger.Warn($"[TheGamesDb] Failed to fetch reference {path}: {ex.Message}");
             }
-            return dict;
+            return dict.Count > 0 ? dict : null;
         }
 
         // helper for callers: pick the best boxart url from a game's image list

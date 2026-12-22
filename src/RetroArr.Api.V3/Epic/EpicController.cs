@@ -135,13 +135,18 @@ namespace RetroArr.Api.V3.Epic
                     return BadRequest(new { success = false, message = "Epic token refresh failed. Please reconnect your account." });
 
                 // save fresh tokens before the long catalog walk
-                _configService.SaveEpicSettings(new EpicSettings
+                try
                 {
-                    RefreshToken = refreshed.RefreshToken,
-                    AccessToken = refreshed.AccessToken,
-                    AccountId = refreshed.AccountId ?? settings.AccountId,
-                    DisplayName = refreshed.DisplayName ?? settings.DisplayName
-                });
+                    _configService.SaveEpicSettings(new EpicSettings
+                    {
+                        RefreshToken = refreshed.RefreshToken,
+                        AccessToken = refreshed.AccessToken,
+                        AccountId = refreshed.AccountId ?? settings.AccountId,
+                        DisplayName = refreshed.DisplayName ?? settings.DisplayName
+                    });
+                }
+                // Already logged; the sync goes on with the token it has
+                catch (ConfigurationSaveException) { }
 
                 var assets = await client.GetOwnedAssetsAsync();
                 var epicPlatform = PlatformDefinitions.AllPlatforms.FirstOrDefault(p => p.Slug == "epic");

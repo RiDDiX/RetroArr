@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using RetroArr.Core.Data;
 using RetroArr.Core.Games;
@@ -33,12 +34,60 @@ namespace RetroArr.Core.Test.Wishlist
         }
 
         // The client builds its own HttpClient, so the test swaps in one with a canned answer
-        private static SteamPriceClient Client()
+        private static SteamPriceClient Client(HttpMessageHandler? handler = null)
         {
             var client = new SteamPriceClient();
             typeof(SteamPriceClient).GetField("_httpClient", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(client, new HttpClient(new FakeHandler()) { BaseAddress = new Uri("https://store.steampowered.com/") });
+                .SetValue(client, new HttpClient(handler ?? new FakeHandler()) { BaseAddress = new Uri("https://store.steampowered.com/") });
             return client;
+        }
+
+        private sealed class SlowOnceHandler : HttpMessageHandler
+        {
+            private int _calls;
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+                // what HttpClient throws when its Timeout ends
+                _calls++ == 0
+                    ? throw new TaskCanceledException("timeout", new TimeoutException())
+                    : Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Body) });
+        }
+
+        [Test]
+        public async Task Client_ATimeout_FailsOnlyItsBatch()
+        {
+            using var client = Client(new SlowOnceHandler());
+            var firstBatch = Enumerable.Range(1, 25).Select(i => i.ToString());
+
+            var quotes = await client.GetPricesAsync(firstBatch.Append("456"));
+
+            Assert.That(quotes["1"], Is.Null);
+            Assert.That(quotes["456"]!.Final, Is.EqualTo(19.99m));
+        }
+
+        private sealed class TimeoutScopes : IServiceScopeFactory
+        {
+            public readonly TaskCompletionSource Called = new();
+            public IServiceScope CreateScope()
+            {
+                Called.TrySetResult();
+                throw new TaskCanceledException("timeout", new TimeoutException());
+            }
+        }
+
+        [Test]
+        public async Task Poller_ATimeout_DoesNotStopIt()
+        {
+            var scopes = new TimeoutScopes();
+            using var poller = new WishlistPricePollerService(scopes);
+            typeof(WishlistPricePollerService).GetField("_startupDelay", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(poller, TimeSpan.Zero);
+
+            await poller.StartAsync(CancellationToken.None);
+            await scopes.Called.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await Task.WhenAny(poller.ExecuteTask!, Task.Delay(300));
+            Assert.That(poller.ExecuteTask!.IsCompleted, Is.False, "it waits for the next round");
+
+            await poller.StopAsync(CancellationToken.None);
+            Assert.That(poller.ExecuteTask.IsCompleted, Is.True);
         }
 
         [Test]

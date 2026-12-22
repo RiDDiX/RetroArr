@@ -435,5 +435,155 @@ namespace RetroArr.Core.Test.Games
             Assert.That(result, conflict ? Is.InstanceOf<ConflictObjectResult>() : Is.InstanceOf<OkObjectResult>());
             Assert.That(Row(2).PlatformId, Is.EqualTo(conflict ? Pc : Snes));
         }
+
+        // The stored row as another writer leaves it just before the named repository call of a request
+        private IGameRepository ChangedBefore(string method, Action<Game> change)
+        {
+            var repo = DispatchProxy.Create<IGameRepository, MissingContentTest.HookedRepository>();
+            var hook = (MissingContentTest.HookedRepository)(object)repo;
+            hook.Inner = new SqliteGameRepository(new DbFactory(_db));
+            hook.Before = (called, _) =>
+            {
+                if (called.Name != method) return;
+                using var ctx = new RetroArrDbContext(_db);
+                change(ctx.Games.Single(g => g.Id == 1));
+                ctx.SaveChanges();
+            };
+            return repo;
+        }
+
+        // What a scan writes between the read and the save of a request stays
+        [TestCase("ScreenScraper")]
+        [TestCase(null)]
+        public async Task Update_ScanMeanwhile_KeepsWhatItWrote(string? source)
+        {
+            Add(new Game { Id = 1, Title = "Zelda", PlatformId = Snes, Path = "/gone/zelda.sfc", Status = GameStatus.Missing, MissingSince = DateTime.UtcNow });
+            var repo = ChangedBefore(nameof(IGameRepository.FindByTitleAsync), g => { g.Path = "/lib/zelda.sfc"; g.Status = GameStatus.Downloaded; g.MissingSince = null; });
+
+            var result = await Controller(repo).Update(1, new Game { Title = "The Legend of Zelda", MetadataSource = source, Overview = "Link", Images = { CoverUrl = "/c.jpg" } });
+
+            Assert.That(result.Result, Is.InstanceOf<OkObjectResult>());
+            Assert.That((Row(1).Path, Row(1).Status, Row(1).MissingSince), Is.EqualTo(("/lib/zelda.sfc", GameStatus.Downloaded, (DateTime?)null)));
+            Assert.That((Row(1).Title, Row(1).Overview, Row(1).Images.CoverUrl),
+                Is.EqualTo(source == null ? ("The Legend of Zelda", null, null) : ("The Legend of Zelda", (string?)"Link", (string?)"/c.jpg")));
+        }
+
+        [Test]
+        public async Task FixPlatformFromPath_ScanMeanwhile_KeepsWhatItWrote()
+        {
+            var file = Put(Path.Combine(_lib, "snes"), "Zelda.sfc");
+            Add(new Game { Id = 1, Title = "Zelda", PlatformId = Pc, Path = file, Status = GameStatus.Missing });
+
+            var result = await Controller(ChangedBefore(nameof(IGameRepository.FindByTitleAsync), g => g.Status = GameStatus.Downloaded)).FixPlatformFromPath(1);
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            Assert.That((Row(1).PlatformId, Row(1).Status), Is.EqualTo((Snes, GameStatus.Downloaded)));
+        }
+
+        private sealed class Extracts : RetroArr.Core.IO.IArchiveService
+        {
+            private readonly Action _meanwhile;
+            public Extracts(Action meanwhile) => _meanwhile = meanwhile;
+            public bool IsArchive(string filePath) => true;
+            public bool Extract(string sourceFile, string destinationDirectory, ICollection<string>? volumes = null) { _meanwhile(); return true; }
+        }
+
+        [Test]
+        public async Task Install_Archive_ScanDuringTheExtraction_KeepsWhatItWrote()
+        {
+            Add(new Game { Id = 1, Title = "Game", PlatformId = Pc, Path = Path.Combine(_lib, "windows", "Game.zip"), Status = GameStatus.Missing });
+            var archive = new Extracts(() =>
+            {
+                using var ctx = new RetroArrDbContext(_db);
+                ctx.Games.Single().Status = GameStatus.Downloaded;
+                ctx.SaveChanges();
+            });
+            var controller = new GameController(new SqliteGameRepository(new DbFactory(_db)), null!, archive, null!, _config, null!, null!, null!, null!, null!, null!, null!);
+
+            Assert.That(await controller.Install(1), Is.InstanceOf<OkObjectResult>());
+
+            Assert.That((Row(1).Path, Row(1).Status), Is.EqualTo((Path.Combine(_lib, "windows", "Game"), GameStatus.Downloaded)));
+        }
+
+        // Loose ROMs lie in the platform folder: each keeps its file as its path, and its patches go where the import
+        // puts them, not into one folder for all
+        [Test]
+        public async Task PatchesFolder_LooseRoms_IsEachGamesOwn()
+        {
+            var snes = Path.Combine(_lib, "snes");
+            var mario = Put(snes, "Mario.sfc");
+            var zelda = Put(snes, "Zelda.sfc");
+            Add(new Game { Id = 1, Title = "Mario", PlatformId = Snes, Path = mario }, new Game { Id = 2, Title = "Zelda", PlatformId = Snes, Path = zelda });
+
+            foreach (var id in new[] { 1, 2 })
+            {
+                Assert.That(await Controller().CreateGameFolder(id), Is.InstanceOf<OkObjectResult>());
+                Assert.That(await Controller().CreatePatchesFolder(id), Is.InstanceOf<OkObjectResult>());
+            }
+
+            Assert.That((Row(1).Path, Row(2).Path), Is.EqualTo((mario, zelda)));
+            Assert.That(Directory.Exists(Path.Combine(snes, "Patches")), Is.False);
+            var listing = ((OkObjectResult)await Controller().GetPatches(1)).Value!;
+            Assert.That((Value(listing, "patchesFolder"), Value(listing, "folderExists")), Is.EqualTo(((object)Path.Combine(snes, "Mario", "Patches"), (object)true)));
+        }
+
+        // A path that is not on disk may lie on a share that is offline
+        [Test]
+        public async Task CreateFolder_PathNotOnDisk_IsRefusedAndKept()
+        {
+            const string offline = "/mnt/offline/snes/Mario.sfc";
+            Add(new Game { Id = 1, Title = "Mario", PlatformId = Snes, Path = offline });
+
+            Assert.That(await Controller().CreateGameFolder(1), Is.InstanceOf<BadRequestObjectResult>());
+            Assert.That(await Controller().CreatePatchesFolder(1), Is.InstanceOf<BadRequestObjectResult>());
+
+            Assert.That(Row(1).Path, Is.EqualTo(offline));
+            Assert.That(Directory.Exists(Path.Combine(_lib, "snes")), Is.False);
+        }
+
+        // A wanted game takes the folder created for it, unless the pattern gives every game the same one
+        [TestCase("{Platform}/{Title}", true)]
+        [TestCase("{Platform}", false)]
+        public async Task CreateFolder_GameWithoutAPath_TakesOnlyAFolderOfItsOwn(string pattern, bool own)
+        {
+            _config.SaveMediaSettings(new MediaSettings { FolderPath = _lib, DestinationPath = _lib, UseDestinationPattern = true, DestinationPathPattern = pattern });
+            Add(new Game { Id = 1, Title = "Mario", PlatformId = Snes }, new Game { Id = 2, Title = "Zelda", PlatformId = Snes });
+
+            foreach (var id in new[] { 1, 2 }) Assert.That(await Controller().CreateGameFolder(id), Is.InstanceOf<OkObjectResult>());
+
+            Assert.That((Row(1).Path, Row(2).Path), Is.EqualTo(own ? (Path.Combine(_lib, "snes", "Mario"), Path.Combine(_lib, "snes", "Zelda")) : ((string?)null, (string?)null)));
+            Assert.That(await Controller().CreatePatchesFolder(1), own ? Is.InstanceOf<OkObjectResult>() : Is.InstanceOf<BadRequestObjectResult>());
+        }
+
+        [Test]
+        public async Task GetGameFiles_Error_KeepsTheStackTraceOutOfTheAnswer()
+        {
+            Add(new Game { Id = 1, Title = "Mario", PlatformId = Snes });
+
+            var result = (ObjectResult)await Controller(ChangedBefore(nameof(IGameRepository.GetByIdAsync), _ => throw new InvalidOperationException("broken"))).GetGameFiles(1);
+
+            Assert.That(result.StatusCode, Is.EqualTo(500));
+            Assert.That(result.Value!.GetType().GetProperties().Select(p => p.Name), Is.EqualTo(new[] { "error" }));
+        }
+
+        // A file name is data: PowerShell parses -Command, the others split a command line at quotes
+        [Test]
+        public void ProcessStart_PathWithQuotesAndDollars_IsPassedUnparsed()
+        {
+            const string iso = "/lib/windows/a\" $(calc) `b` 'c'.iso";
+            var windows = GameController.MountIsoStartInfo(iso, windows: true);
+            Assert.That(windows.ArgumentList.Concat(new[] { windows.Arguments }), Has.None.Contains("calc"));
+            Assert.That(windows.ArgumentList[1], Does.Contain("-ImagePath $env:RETROARR_ISO_PATH "));
+            Assert.That(windows.Environment["RETROARR_ISO_PATH"], Is.EqualTo(iso));
+
+            var mac = GameController.MountIsoStartInfo(iso, windows: false);
+            Assert.That((mac.Arguments, mac.ArgumentList.ToArray()), Is.EqualTo(("", new[] { "mount", iso })));
+
+            const string exe = "/lib/windows/setup_a\" --b.exe";
+            var installer = GameController.InstallerStartInfo(exe);
+            Assert.That(installer.Arguments, Is.Empty);
+            Assert.That(installer.ArgumentList, OperatingSystem.IsWindows() ? Has.None.EqualTo(exe) : Has.One.EqualTo(exe));
+            if (!OperatingSystem.IsMacOS()) Assert.That(installer.ArgumentList, Has.One.EqualTo("/VERYSILENT"));
+        }
     }
 }

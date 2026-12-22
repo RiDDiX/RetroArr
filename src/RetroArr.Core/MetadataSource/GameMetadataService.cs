@@ -770,8 +770,9 @@ namespace RetroArr.Core.MetadataSource
                     game.Images.Screenshots.Add(screenshot);
 
                 // Fanart/Background
-                game.Images.BackgroundUrl = ScreenScraperClient.GetMediaUrl(ssGame.Medias, "fanart")
-                                         ?? ScreenScraperClient.GetMediaUrl(ssGame.Medias, "ss");
+                game.Images.BackgroundUrl = ScreenScraperClient.GetMediaUrl(ssGame.Medias, "fanart");
+                if (string.IsNullOrEmpty(game.Images.BackgroundUrl))
+                    game.Images.BackgroundUrl = screenshot;
 
                 // Wheel/Logo as banner
                 game.Images.BannerUrl = ScreenScraperClient.GetMediaUrl(ssGame.Medias, "wheel");
