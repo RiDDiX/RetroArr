@@ -1,9 +1,10 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace RetroArr.Core.Download
 {
-    public interface IDownloadClient
+    public interface IDownloadClient : IDisposable
     {
         Task<bool> TestConnectionAsync();
         Task<string> GetVersionAsync();
@@ -12,6 +13,7 @@ namespace RetroArr.Core.Download
         Task<bool> RemoveDownloadAsync(string id, bool deleteFiles);
         Task<bool> PauseDownloadAsync(string id);
         Task<bool> ResumeDownloadAsync(string id);
+        // Throws when the client cannot be asked: an empty list means it holds no downloads
         Task<List<DownloadStatus>> GetDownloadsAsync();
     }
 

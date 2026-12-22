@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Diagnostics.CodeAnalysis;
 
 namespace RetroArr.Core.IO
@@ -19,6 +21,8 @@ namespace RetroArr.Core.IO
     public class FileMoverService : IFileMoverService
     {
         private static readonly NLog.Logger _logger = NLog.LogManager.GetLogger(Logging.AppLoggerService.DownloadsImport);
+        private const string CopyPrefix = ".retroarr-copy-";
+
         public bool ImportFile(string sourceFile, string destinationFile)
             => ImportFile(sourceFile, destinationFile, out _);
 
@@ -77,14 +81,19 @@ namespace RetroArr.Core.IO
                 _logger.Error($"[FileMover] Hardlink failed ({ex.Message}). Falling back to copy.");
             }
 
+            // A copy cut short must not pass for the file. The scan skips names that start with a dot, and the same target
+            // gets the same name, so the next try replaces what a crash left.
+            var temp = Path.Combine(destDir ?? "", CopyPrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFileName(destinationFile))))[..16]);
             try
             {
                 _logger.Info($"[FileMover] Copying file: {sourceFile} -> {destinationFile}");
-                File.Copy(sourceFile, destinationFile, overwrite: false);
+                File.Copy(sourceFile, temp, overwrite: true);
+                File.Move(temp, destinationFile, overwrite: false);
                 return true;
             }
             catch (Exception ex)
             {
+                try { File.Delete(temp); } catch (Exception) { }
                 failureReason = $"Copy {sourceFile} -> {destinationFile} failed: {ex.Message}";
                 _logger.Error($"[FileMover] {failureReason}");
                 return false;

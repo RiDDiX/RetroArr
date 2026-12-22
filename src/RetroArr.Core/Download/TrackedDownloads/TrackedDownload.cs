@@ -29,6 +29,8 @@ namespace RetroArr.Core.Download.TrackedDownloads
         public List<string> StatusMessages { get; set; } = new();
         public DateTime Added { get; set; } = DateTime.UtcNow;
         public DateTime? ImportedAt { get; set; }
+        // Since when the client no longer lists it, null while it does
+        public DateTime? UnlistedSince { get; set; }
         public bool CanBeRemoved { get; set; }
         public bool IsUnmapped { get; set; }
         // The game's MissingSince this download was imported again for, so each flag reopens it once

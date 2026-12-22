@@ -157,6 +157,7 @@ namespace RetroArr.Core.Test.Security
             public Task<bool> PauseDownloadAsync(string id) => Task.FromResult(true);
             public Task<bool> ResumeDownloadAsync(string id) => Task.FromResult(true);
             public Task<List<DownloadStatus>> GetDownloadsAsync() => Task.FromResult(Downloads);
+            public void Dispose() { }
         }
 
         [Test]

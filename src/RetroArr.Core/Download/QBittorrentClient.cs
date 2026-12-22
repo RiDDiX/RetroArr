@@ -21,7 +21,6 @@ namespace RetroArr.Core.Download
     [SuppressMessage("Microsoft.Design", "CA1031:DoNotCatchGeneralExceptionTypes")]
     [SuppressMessage("Microsoft.Design", "CA1062:ValidateArgumentsOfPublicMethods")]
     [SuppressMessage("Microsoft.Usage", "CA2201:DoNotRaiseReservedExceptionTypes")]
-    [SuppressMessage("Microsoft.Design", "CA1001:TypesThatOwnDisposableFieldsShouldBeDisposable")]
     [SuppressMessage("Microsoft.Usage", "CA2234:PassSystemUriObjectsInsteadOfStrings")]
     [SuppressMessage("Microsoft.Design", "CA1054:UriParametersShouldNotBeStrings")]
     [SuppressMessage("Microsoft.Performance", "CA1869:CacheAndReuseJsonSerializerOptions")]
@@ -114,6 +113,8 @@ namespace RetroArr.Core.Download
             }
         }
 
+        public void Dispose() => _httpClient.Dispose();
+
         public async Task<bool> TestConnectionAsync()
         {
             try 
@@ -162,6 +163,13 @@ namespace RetroArr.Core.Download
             {
                 var errorBody = await response.Content.ReadAsStringAsync();
                 _logger.Error($"[qBittorrent] Failed to add torrent. Status: {response.StatusCode}, Body: {errorBody}");
+                return false;
+            }
+
+            // Refused, but answered with 200. The answer to a taken one differs between versions.
+            if ((await response.Content.ReadAsStringAsync()).Trim() == "Fails.")
+            {
+                _logger.Error("[qBittorrent] Refused the torrent: it is not a valid one, or already there");
                 return false;
             }
 

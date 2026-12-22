@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using RetroArr.Core.Download.History;
 using RetroArr.Core.Games;
+using RetroArr.Core.Notifications;
 
 namespace RetroArr.Core.Download.TrackedDownloads
 {
@@ -25,6 +26,7 @@ namespace RetroArr.Core.Download.TrackedDownloads
         private readonly DownloadBlacklistRepository _blacklistRepo;
         private readonly IGameRepository _gameRepository;
         private readonly ILogger<CompletedDownloadService> _logger;
+        private readonly WebhookQueue? _webhooks;
 
         public CompletedDownloadService(
             PostDownloadProcessor postDownloadProcessor,
@@ -33,7 +35,8 @@ namespace RetroArr.Core.Download.TrackedDownloads
             DownloadHistoryRepository historyRepo,
             DownloadBlacklistRepository blacklistRepo,
             IGameRepository gameRepository,
-            ILogger<CompletedDownloadService> logger)
+            ILogger<CompletedDownloadService> logger,
+            WebhookQueue? webhooks = null)
         {
             _postDownloadProcessor = postDownloadProcessor;
             _platformTracker = platformTracker;
@@ -42,6 +45,7 @@ namespace RetroArr.Core.Download.TrackedDownloads
             _blacklistRepo = blacklistRepo;
             _gameRepository = gameRepository;
             _logger = logger;
+            _webhooks = webhooks;
         }
 
         /// <summary>
@@ -178,6 +182,15 @@ namespace RetroArr.Core.Download.TrackedDownloads
                     _platformTracker.MarkProcessed(trackedDownload.Title);
                     _logger.LogInformation("[CompletedDownload] imported '{Title}' -> '{Dest}'",
                         trackedDownload.Title, result.DestinationPath);
+                    _webhooks?.Post(WebhookEvents.OnDownloadCompleted, new
+                    {
+                        title = trackedDownload.Title,
+                        client = trackedDownload.DownloadClientName,
+                        platform = trackedDownload.PlatformFolder,
+                        gameId = trackedDownload.GameId,
+                        size = trackedDownload.Size,
+                        path = result.DestinationPath
+                    });
 
                     await FlushToHistoryAsync(trackedDownload, DownloadHistoryState.Imported,
                         null, result.DestinationPath);
@@ -276,14 +289,43 @@ namespace RetroArr.Core.Download.TrackedDownloads
             !string.IsNullOrEmpty(path) && (File.Exists(path) || Directory.Exists(path));
 
         // The client's path as seen here, or null when a remote path mapping is set and the path is outside it.
+        // A tracked path can be mapped already: it stays as it is, unless the remote folder has one of that name too.
         private static string? LocalPath(string? outputPath, DownloadClient? clientConfig)
         {
             if (clientConfig == null) return null;
             if (string.IsNullOrEmpty(outputPath) || string.IsNullOrEmpty(clientConfig.RemotePathMapping) || string.IsNullOrEmpty(clientConfig.LocalPathMapping))
                 return outputPath;
-            if (!outputPath.StartsWith(clientConfig.RemotePathMapping, StringComparison.OrdinalIgnoreCase)) return null;
-            var relative = outputPath.Substring(clientConfig.RemotePathMapping.Length).TrimStart('/', '\\');
-            return Path.Combine(clientConfig.LocalPathMapping, relative);
+            string? mapped = null;
+            if (outputPath.StartsWith(clientConfig.RemotePathMapping, StringComparison.OrdinalIgnoreCase))
+            {
+                var relative = outputPath.Substring(clientConfig.RemotePathMapping.Length).TrimStart('/', '\\');
+                mapped = Path.Combine(clientConfig.LocalPathMapping, relative);
+            }
+            var local = clientConfig.LocalPathMapping.TrimEnd('/', '\\');
+            var isLocal = outputPath.StartsWith(local, StringComparison.Ordinal) && (outputPath.Length == local.Length || outputPath[local.Length] is '/' or '\\');
+            return isLocal && !OnDisk(mapped) ? outputPath : mapped;
+        }
+
+        // Sorting or a post-processing script can leave a Usenet job in a folder that holds others as well. The import
+        // takes and deletes every file in it, so the folder must be the job's own. A torrent's files are never deleted.
+        private bool IsSharedFolder(TrackedDownload trackedDownload, DownloadClient clientConfig)
+        {
+            if (PostDownloadProcessor.IsTorrentClient(clientConfig.Implementation) || !Directory.Exists(trackedDownload.OutputPath)) return false;
+
+            var folder = PostDownloadProcessor.FullDir(trackedDownload.OutputPath);
+            bool Holds(string? path) => !string.IsNullOrEmpty(path) && PostDownloadProcessor.IsUnder(PostDownloadProcessor.FullDir(path), folder);
+            bool Is(string? path) => !string.IsNullOrEmpty(path) && PostDownloadProcessor.SamePath(path, folder);
+
+            if (string.Equals(Path.GetFileName(folder), clientConfig.Category, StringComparison.OrdinalIgnoreCase)
+                || Is(clientConfig.LocalPathMapping) || Holds(clientConfig.LocalPathMapping)) return true;
+            return _trackedDownloadService.GetTrackedDownloads().Any(other =>
+            {
+                if (other.DownloadClientId == trackedDownload.DownloadClientId && other.DownloadId == trackedDownload.DownloadId) return false;
+                var path = other.DownloadClientId == clientConfig.Id ? LocalPath(other.OutputPath, clientConfig) : other.OutputPath;
+                // The same folder again is a retry or, once the other one is done with it, another release sorted under the same name
+                return Holds(path) || (Is(path) && !string.Equals(other.Title, trackedDownload.Title, StringComparison.OrdinalIgnoreCase)
+                    && other.State is not (TrackedDownloadState.Imported or TrackedDownloadState.Ignored or TrackedDownloadState.DownloadFailed));
+            });
         }
 
         // Upsert on DownloadId so a retried terminal state doesn't double-row.
@@ -352,6 +394,13 @@ namespace RetroArr.Core.Download.TrackedDownloads
             if (!Directory.Exists(trackedDownload.OutputPath) && !File.Exists(trackedDownload.OutputPath))
             {
                 trackedDownload.Warn($"Path not accessible: '{trackedDownload.OutputPath}'. Ensure the path is mounted in the container or check Remote Path Mapping.");
+                trackedDownload.State = TrackedDownloadState.ImportBlocked;
+                return false;
+            }
+
+            if (IsSharedFolder(trackedDownload, clientConfig))
+            {
+                trackedDownload.Warn($"'{trackedDownload.OutputPath}' also holds other downloads, so RetroArr can't tell which files belong to this one and won't import it. Give each job a folder of its own in the download client's sorting or script.");
                 trackedDownload.State = TrackedDownloadState.ImportBlocked;
                 return false;
             }

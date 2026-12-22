@@ -34,6 +34,8 @@ namespace RetroArr.Core.Test.Download
             };
             // Newest first, cut to history_limit after the category filter like SAB does
             public int HistoryLimit { get; set; } = int.MaxValue;
+            // The mode that is refused, with this status and body
+            public (string Mode, int Status, string Body)? Refuse { get; set; }
             // History jobs that failed, with SAB's reason
             public Dictionary<string, string> FailMessages { get; } = new();
             public List<string> Categories { get; } = new() { "*", "tv-sonarr" };
@@ -73,6 +75,11 @@ namespace RetroArr.Core.Test.Download
                     if (!api)
                     {
                         body = NzbBody;
+                    }
+                    else if (Refuse is { } refuse && query["mode"] == refuse.Mode)
+                    {
+                        ctx.Response.StatusCode = refuse.Status;
+                        body = refuse.Body;
                     }
                     else if (query["mode"] == "get_cats")
                     {
@@ -150,6 +157,20 @@ namespace RetroArr.Core.Test.Download
 
             Assert.That(await Ids(client), Is.EqualTo(new[] { "h1", "h2", "q1", "q2", "q3" }));
             Assert.That(sab.Requests, Has.None.Contains("category="));
+        }
+
+        // An empty list would say that every download is gone. Older SABnzbd refuses with 200.
+        [TestCase("queue", 200, "{\"status\":false,\"error\":\"API Key Incorrect\"}", "API Key Incorrect")]
+        [TestCase("history", 200, "{\"status\":false,\"error\":\"API Key Incorrect\"}", "API Key Incorrect")]
+        [TestCase("queue", 403, "API Key Incorrect", "403")]
+        [TestCase("history", 500, "", "500")]
+        [TestCase("queue", 200, "<html>Login</html>", "")]
+        public void Downloads_WhenSabRefuses_Throws(string mode, int status, string body, string reason)
+        {
+            using var sab = new FakeSabnzbd { Refuse = (mode, status, body) };
+            using var client = new SabnzbdClient("127.0.0.1", sab.Port, "key");
+
+            Assert.That(async () => await client.GetDownloadsAsync(), Throws.Exception.With.Message.Contains(reason));
         }
 
         [Test]

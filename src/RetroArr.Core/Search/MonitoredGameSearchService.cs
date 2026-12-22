@@ -223,7 +223,8 @@ namespace RetroArr.Core.Search
                     // Polite stagger between games to be kind to indexers.
                     await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
                 }
-                catch (TaskCanceledException) { break; }
+                // An HTTP timeout is a TaskCanceledException too, and must not end the sweep
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
                 catch (Exception ex)
                 {
                     _logger.Warn($"[Monitor] sweep tick failed for game {g.Id}: {ex.Message}");
@@ -454,43 +455,23 @@ namespace RetroArr.Core.Search
 
         private static async Task<bool> SendToClientAsync(DownloadClient client, string url)
         {
-            bool sent = false;
             try
             {
-                switch (client.Implementation?.ToLowerInvariant())
+                using var target = DownloadClientFactory.Create(client);
+                if (target == null)
                 {
-                    case "qbittorrent":
-                        sent = await new QBittorrentClient(client.Host, client.Port, client.Username ?? string.Empty, client.Password ?? string.Empty, client.UrlBase)
-                            .AddTorrentAsync(url, client.Category ?? string.Empty).ConfigureAwait(false);
-                        break;
-                    case "transmission":
-                        sent = await new TransmissionClient(client.Host, client.Port, client.Username ?? string.Empty, client.Password ?? string.Empty)
-                            .AddTorrentAsync(url, client.Category ?? string.Empty).ConfigureAwait(false);
-                        break;
-                    case "deluge":
-                        sent = await new DelugeClient(client.Host, client.Port, client.Password ?? string.Empty, client.UseSsl, allowSelfSignedCert: client.AllowSelfSignedCert)
-                            .AddTorrentAsync(url, client.Category ?? string.Empty).ConfigureAwait(false);
-                        break;
-                    case "sabnzbd":
-                        sent = await new SabnzbdClient(client.Host, client.Port, client.ApiKey ?? string.Empty, client.UrlBase)
-                            .AddNzbAsync(url, client.Category ?? string.Empty).ConfigureAwait(false);
-                        break;
-                    case "nzbget":
-                        sent = await new NzbgetClient(client.Host, client.Port, client.Username ?? string.Empty, client.Password ?? string.Empty, client.UrlBase)
-                            .AddNzbAsync(url, client.Category ?? string.Empty).ConfigureAwait(false);
-                        break;
-                    default:
-                        _logger.Warn($"[Monitor] dispatch skipped: unknown client implementation '{client.Implementation}'.");
-                        return false;
+                    _logger.Warn($"[Monitor] dispatch skipped: unknown client implementation '{client.Implementation}'.");
+                    return false;
                 }
+                return target is SabnzbdClient or NzbgetClient
+                    ? await target.AddNzbAsync(url, client.Category ?? string.Empty).ConfigureAwait(false)
+                    : await target.AddTorrentAsync(url, client.Category ?? string.Empty).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 _logger.Warn($"[Monitor] dispatch HTTP call failed: {ex.Message}");
                 return false;
             }
-
-            return sent;
         }
     }
 }

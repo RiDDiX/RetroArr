@@ -27,6 +27,42 @@ namespace RetroArr.Core.Test.IO
             if (Directory.Exists(_root)) Directory.Delete(_root, true);
         }
 
+        // /proc is another file system, so nothing in it can be hardlinked; reading this one fails after the copy began
+        [Test]
+        [Platform("Linux")]
+        public void CopyThatBreaksOff_LeavesNothing()
+        {
+            var ok = new FileMoverService().ImportFile("/proc/self/mem", _dest, out var reason);
+
+            Assert.That(ok, Is.False);
+            Assert.That(reason, Does.Contain("Copy"));
+            Assert.That(Directory.GetFileSystemEntries(Path.GetDirectoryName(_dest)!), Is.Empty);
+        }
+
+        [Test]
+        [Platform("Linux")]
+        public void CopyAfterACrash_ReplacesTheLeftover()
+        {
+            var folder = Path.GetDirectoryName(_dest)!;
+            var temp = "";
+            using (var watcher = new FileSystemWatcher(folder))
+            {
+                watcher.Created += (_, e) => { if (temp.Length == 0) temp = e.FullPath; };
+                watcher.EnableRaisingEvents = true;
+                Assert.That(new FileMoverService().ImportFile("/proc/version", _dest), Is.True);
+                for (var i = 0; i < 50 && temp.Length == 0; i++) System.Threading.Thread.Sleep(20);
+            }
+            Assert.That(Path.GetFileName(temp), Does.StartWith("."), "the scan would take a copy cut short for a game");
+            File.Delete(_dest);
+            File.WriteAllText(temp, "cut sho");
+
+            var ok = new FileMoverService().ImportFile("/proc/version", _dest, out var reason);
+
+            Assert.That(ok, Is.True, reason);
+            Assert.That(File.ReadAllText(_dest), Is.EqualTo(File.ReadAllText("/proc/version")));
+            Assert.That(Directory.GetFileSystemEntries(folder), Is.EqualTo(new[] { _dest }));
+        }
+
         [Test]
         public void ExistingFile_IsNeverReplaced()
         {

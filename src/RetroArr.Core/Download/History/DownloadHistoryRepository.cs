@@ -198,19 +198,5 @@ namespace RetroArr.Core.Download.History
             await context.SaveChangesAsync();
             return true;
         }
-
-        public async Task<Dictionary<string, int>> GetCountsAsync()
-        {
-            using var context = await _contextFactory.CreateDbContextAsync();
-            var counts = await context.DownloadHistory
-                .GroupBy(h => h.State)
-                .Select(g => new { State = g.Key, Count = g.Count() })
-                .ToListAsync();
-
-            var result = new Dictionary<string, int>();
-            foreach (var c in counts)
-                result[c.State.ToString()] = c.Count;
-            return result;
-        }
     }
 }

@@ -791,13 +791,15 @@ namespace RetroArr.Core.Test.Download
         {
             private readonly string _title;
             private readonly int _id;
-            public FakeIgdb(string title, int id) { _title = title; _id = id; }
+            private readonly bool _screenScraper;
+            public FakeIgdb(string title, int id, bool screenScraper = false) { _title = title; _id = id; _screenScraper = screenScraper; }
 
             public GameMetadataService CreateService()
             {
                 var igdb = new IgdbClient("id", "secret");
                 typeof(IgdbClient).GetField("_httpClient", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(igdb, new HttpClient(this, false));
-                return new GameMetadataService(igdb, new SteamClient());
+                return new GameMetadataService(igdb, new SteamClient(),
+                    _screenScraper ? new RetroArr.Core.MetadataSource.ScreenScraper.ScreenScraperClient(new HttpClient(this, false), "u", "p", "dev", "devp") : null);
             }
 
             public void RefreshConfiguration() { }
@@ -812,7 +814,114 @@ namespace RetroArr.Core.Test.Download
                         ? $"[{{\"id\":{_id},\"name\":\"{_title}\",\"cover\":{{\"image_id\":\"cover{_id}\"}}}}]"
                         : "[]";
                 }
+                else if (request.RequestUri.AbsolutePath.EndsWith("/jeuRecherche.php", StringComparison.Ordinal))
+                {
+                    body = $"{{\"response\":{{\"jeux\":[{{\"id\":\"9\",\"noms\":[{{\"region\":\"wor\",\"text\":\"{_title}\"}}],\"developpeur\":{{\"text\":\"Intelligent Systems\"}}}}]}}}}";
+                }
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            }
+        }
+
+        // ScreenScraper's and TheGamesDB's hits have no IGDB id: the game is added with what they know of it
+        [Test]
+        public async Task GenericImport_HitWithoutAnIgdbId_AddsTheGame()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "retroarr_pdss_" + Path.GetRandomFileName());
+            using var connection = new SqliteConnection("DataSource=:memory:");
+            connection.Open();
+            try
+            {
+                SetUpLibrary(root, new MediaSettings());
+                var dbOptions = SqliteDb(connection);
+                var processor = new PostDownloadProcessor(new ConfigurationService(root), new FileMoverService(),
+                    new SqliteGameRepository(new DbFactory(dbOptions)), new FakeIgdb("Advance Wars", 0, screenScraper: true), new ArchiveService(), new TitleCleanerService());
+
+                var result = await ImportGenericAsync(processor, root, "Advance Wars.gba");
+
+                Assert.That(result.Success, Is.True, result.Reason);
+                using var check = new RetroArrDbContext(dbOptions);
+                var game = check.Games.Single();
+                Assert.That((game.Title, game.PlatformId, game.Developer, game.Status), Is.EqualTo(("Advance Wars", 52, "Intelligent Systems", GameStatus.Downloaded)));
+                Assert.That(File.Exists(game.ExecutablePath), Is.True, game.ExecutablePath);
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        // The folder name lost the title's colon, so only the title from the metadata finds the entry that has it
+        [Test]
+        public async Task GenericImport_TitleWithAColonInTheLibrary_IsLinked()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "retroarr_pdcolon_" + Path.GetRandomFileName());
+            using var connection = new SqliteConnection("DataSource=:memory:");
+            connection.Open();
+            try
+            {
+                SetUpLibrary(root, new MediaSettings());
+                var dbOptions = SqliteDb(connection, new Game { Id = 1, Title = "Metroid: Fusion", PlatformId = 52, Region = "", Monitored = true });
+                var processor = new PostDownloadProcessor(new ConfigurationService(root), new FileMoverService(),
+                    new SqliteGameRepository(new DbFactory(dbOptions)), new FakeIgdb("Metroid: Fusion", 0, screenScraper: true), new ArchiveService(), new TitleCleanerService());
+
+                var result = await ImportGenericAsync(processor, root, "Metroid Fusion.gba");
+
+                Assert.That(result.Success, Is.True, result.Reason);
+                using var check = new RetroArrDbContext(dbOptions);
+                Assert.That(File.Exists(check.Games.Single().ExecutablePath), Is.True);
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        // Without a library entry the import is not done: it fails and the source stays, and the retry adds the game
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task GenericImport_GameThatCannotBeAdded_KeepsTheSourceForARetry(bool asFolder)
+        {
+            var root = Path.Combine(Path.GetTempPath(), "retroarr_pdadd_" + Path.GetRandomFileName());
+            using var connection = new SqliteConnection("DataSource=:memory:");
+            connection.Open();
+            try
+            {
+                SetUpLibrary(root, new MediaSettings());
+                var dbOptions = SqliteDb(connection);
+                var repo = DispatchProxy.Create<IGameRepository, MissingContentTest.HookedRepository>();
+                var hook = (MissingContentTest.HookedRepository)(object)repo;
+                hook.Inner = new SqliteGameRepository(new DbFactory(dbOptions));
+                hook.Before = (method, _) =>
+                {
+                    if (method.Name == nameof(IGameRepository.AddAsync)) throw new InvalidOperationException("database is locked");
+                };
+                var processor = new PostDownloadProcessor(new ConfigurationService(root), new FileMoverService(),
+                    repo, new FakeIgdb("Advance Wars", 7), new ArchiveService(), new TitleCleanerService());
+                var source = Directory.CreateDirectory(Path.Combine(root, "downloads", "Advance.Wars-GRP")).FullName;
+                var rom = Path.Combine(source, "Advance Wars.gba");
+                File.WriteAllText(rom, "rom");
+                Task<PostDownloadResult> Import() => processor.ProcessCompletedDownloadAsync(new DownloadStatus
+                {
+                    Id = "x", Name = "Advance Wars", PlatformFolder = "gba", DownloadPath = asFolder ? source : rom, State = DownloadState.Completed
+                });
+
+                var failed = await Import();
+
+                Assert.That(failed.Success, Is.False);
+                Assert.That(failed.Reason, Does.Contain("database is locked"));
+                Assert.That(File.Exists(rom), Is.True, "the source was deleted without a library entry");
+
+                hook.Before = (_, _) => { };
+                var retry = await Import();
+
+                Assert.That(retry.Success, Is.True, retry.Reason);
+                Assert.That(File.Exists(rom), Is.False);
+                using var check = new RetroArrDbContext(dbOptions);
+                Assert.That(File.Exists(check.Games.Single().ExecutablePath), Is.True);
+            }
+            finally
+            {
+                Directory.Delete(root, true);
             }
         }
 

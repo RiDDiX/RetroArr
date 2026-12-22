@@ -10,7 +10,6 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace RetroArr.Core.Download
 {
-    [SuppressMessage("Microsoft.Design", "CA1001:TypesThatOwnDisposableFieldsShouldBeDisposable")]
     [SuppressMessage("Microsoft.Design", "CA1031:DoNotCatchGeneralExceptionTypes")]
     [SuppressMessage("Microsoft.Reliability", "CA2007:DoNotDirectlyAwaitATask")]
     [SuppressMessage("Microsoft.Usage", "CA2234:PassSystemUriObjectsInsteadOfStrings")]
@@ -52,6 +51,8 @@ namespace RetroArr.Core.Download
             _apiKey = apiKey;
             _category = category;
         }
+
+        public void Dispose() => _httpClient.Dispose();
 
         public async Task<bool> TestConnectionAsync()
         {
@@ -230,78 +231,67 @@ namespace RetroArr.Core.Download
         public async Task<List<DownloadStatus>> GetDownloadsAsync()
         {
             var statusList = new List<DownloadStatus>();
-            
-            try
-            {
-                // 1. Get Queue (Items currently downloading or paused)
-                var categoryFilter = QueueCategoryFilter(_category);
-                var queueUrl = categoryFilter == null
-                    ? $"{_baseUrl}?mode=queue&apikey={_apiKey}&output=json"
-                    : $"{_baseUrl}?mode=queue&category={Uri.EscapeDataString(categoryFilter)}&apikey={_apiKey}&output=json";
-                var queueResponse = await _httpClient.GetAsync(queueUrl);
-                if (queueResponse.IsSuccessStatusCode)
-                {
-                    var queueContent = await queueResponse.Content.ReadAsStringAsync();
-                    using var doc = JsonDocument.Parse(queueContent);
-                    if (doc.RootElement.TryGetProperty("queue", out var queue) && 
-                        queue.TryGetProperty("slots", out var slots))
-                    {
-                        foreach (var slot in slots.EnumerateArray())
-                        {
-                            statusList.Add(new DownloadStatus
-                            {
-                                Id = slot.GetProperty("nzo_id").GetString() ?? string.Empty,
-                                Name = slot.GetProperty("filename").GetString() ?? string.Empty,
-                                Size = ParseSize(slot.GetProperty("size").GetString()),
-                                Progress = float.Parse(slot.GetProperty("percentage").GetString() ?? "0", CultureInfo.InvariantCulture),
-                                State = slot.GetProperty("status").GetString()?.ToLower() == "paused" ? DownloadState.Paused : DownloadState.Downloading,
-                                Category = slot.GetProperty("cat").GetString(),
-                                DownloadPath = null // Queue doesn't always show final path
-                            });
-                        }
-                    }
-                }
 
-                // 2. Get History (Completed items)
-                var historyFilter = HistoryCategoryFilter(_category);
-                var historyUrl = historyFilter == null
-                    ? $"{_baseUrl}?mode=history&apikey={_apiKey}&output=json"
-                    : $"{_baseUrl}?mode=history&category={Uri.EscapeDataString(historyFilter)}&apikey={_apiKey}&output=json";
-                var historyResponse = await _httpClient.GetAsync(historyUrl);
-                if (historyResponse.IsSuccessStatusCode)
+            // 1. Get Queue (Items currently downloading or paused)
+            var categoryFilter = QueueCategoryFilter(_category);
+            var queueUrl = categoryFilter == null
+                ? $"{_baseUrl}?mode=queue&apikey={_apiKey}&output=json"
+                : $"{_baseUrl}?mode=queue&category={Uri.EscapeDataString(categoryFilter)}&apikey={_apiKey}&output=json";
+            using (var doc = await GetSlotsAsync(queueUrl, "queue"))
+            {
+                foreach (var slot in doc.RootElement.GetProperty("queue").GetProperty("slots").EnumerateArray())
                 {
-                    var historyContent = await historyResponse.Content.ReadAsStringAsync();
-                    using var doc = JsonDocument.Parse(historyContent);
-                    if (doc.RootElement.TryGetProperty("history", out var history) && 
-                        history.TryGetProperty("slots", out var slots))
+                    statusList.Add(new DownloadStatus
                     {
-                        foreach (var slot in slots.EnumerateArray())
-                        {
-                            var job = new DownloadStatus
-                            {
-                                Id = slot.TryGetProperty("nzo_id", out var nzoId) ? nzoId.GetString() ?? string.Empty : string.Empty,
-                                Name = slot.TryGetProperty("name", out var name) ? name.GetString() ?? string.Empty : string.Empty,
-                                Size = slot.TryGetProperty("size", out var size) ? ParseSize(size.GetString()) : 0,
-                                Progress = 100,
-                                State = slot.TryGetProperty("status", out var status) ? MapHistoryStatus(status.GetString()) : DownloadState.Unknown,
-                                Category = slot.TryGetProperty("category", out var cat) ? cat.GetString() : null,
-                                DownloadPath = slot.TryGetProperty("storage", out var storage) ? storage.GetString() : null
-                            };
-                            // Why SAB gave up on the job, such as missing articles
-                            if (job.State == DownloadState.Error && slot.TryGetProperty("fail_message", out var failMessage)
-                                && failMessage.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(failMessage.GetString()))
-                                job.StatusMessages.Add(failMessage.GetString()!);
-                            statusList.Add(job);
-                        }
-                    }
+                        Id = slot.GetProperty("nzo_id").GetString() ?? string.Empty,
+                        Name = slot.GetProperty("filename").GetString() ?? string.Empty,
+                        Size = ParseSize(slot.GetProperty("size").GetString()),
+                        Progress = float.Parse(slot.GetProperty("percentage").GetString() ?? "0", CultureInfo.InvariantCulture),
+                        State = slot.GetProperty("status").GetString()?.ToLower() == "paused" ? DownloadState.Paused : DownloadState.Downloading,
+                        Category = slot.GetProperty("cat").GetString(),
+                        DownloadPath = null // Queue doesn't always show final path
+                    });
                 }
             }
-            catch (Exception ex)
+
+            // 2. Get History (Completed items)
+            var historyFilter = HistoryCategoryFilter(_category);
+            var historyUrl = historyFilter == null
+                ? $"{_baseUrl}?mode=history&apikey={_apiKey}&output=json"
+                : $"{_baseUrl}?mode=history&category={Uri.EscapeDataString(historyFilter)}&apikey={_apiKey}&output=json";
+            using (var doc = await GetSlotsAsync(historyUrl, "history"))
             {
-                _logger.Error($"[Sabnzbd] Error getting downloads: {ex.Message}");
+                foreach (var slot in doc.RootElement.GetProperty("history").GetProperty("slots").EnumerateArray())
+                {
+                    var job = new DownloadStatus
+                    {
+                        Id = slot.TryGetProperty("nzo_id", out var nzoId) ? nzoId.GetString() ?? string.Empty : string.Empty,
+                        Name = slot.TryGetProperty("name", out var name) ? name.GetString() ?? string.Empty : string.Empty,
+                        Size = slot.TryGetProperty("size", out var size) ? ParseSize(size.GetString()) : 0,
+                        Progress = 100,
+                        State = slot.TryGetProperty("status", out var status) ? MapHistoryStatus(status.GetString()) : DownloadState.Unknown,
+                        Category = slot.TryGetProperty("category", out var cat) ? cat.GetString() : null,
+                        DownloadPath = slot.TryGetProperty("storage", out var storage) ? storage.GetString() : null
+                    };
+                    // Why SAB gave up on the job, such as missing articles
+                    if (job.State == DownloadState.Error && slot.TryGetProperty("fail_message", out var failMessage)
+                        && failMessage.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(failMessage.GetString()))
+                        job.StatusMessages.Add(failMessage.GetString()!);
+                    statusList.Add(job);
+                }
             }
 
             return statusList;
+        }
+
+        private async Task<JsonDocument> GetSlotsAsync(string url, string section)
+        {
+            using var response = await _httpClient.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+            var content = await response.Content.ReadAsStringAsync();
+            var doc = JsonDocument.Parse(content);
+            if (doc.RootElement.TryGetProperty(section, out var list) && list.TryGetProperty("slots", out _)) return doc;
+            using (doc) throw new InvalidOperationException($"SABnzbd did not list its {section}: {SabError(doc.RootElement, content)}");
         }
 
         private long ParseSize(string? sizeStr)

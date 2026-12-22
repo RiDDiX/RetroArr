@@ -12,7 +12,6 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace RetroArr.Core.Download
 {
-    [SuppressMessage("Microsoft.Design", "CA1001:TypesThatOwnDisposableFieldsShouldBeDisposable")]
     [SuppressMessage("Microsoft.Usage", "CA2234:PassSystemUriObjectsInsteadOfStrings")]
     [SuppressMessage("Microsoft.Reliability", "CA2007:DoNotDirectlyAwaitATask")]
     [SuppressMessage("Microsoft.Design", "CA1031:DoNotCatchGeneralExceptionTypes")]
@@ -64,6 +63,8 @@ namespace RetroArr.Core.Download
             _username = username;
             _password = password;
         }
+
+        public void Dispose() => _httpClient.Dispose();
 
         public async Task<bool> TestConnectionAsync()
         {
@@ -175,9 +176,15 @@ namespace RetroArr.Core.Download
 
         private async Task<string?> HistoryStatusAsync(int nzbId)
         {
-            var history = await SendRpcRequestAsync(new { method = "history", @params = new object[] { false }, id = 5 });
-            if (!history.HasValue) return null;
-            foreach (var item in history.Value.EnumerateArray())
+            JsonElement history;
+            try { history = await SendRpcRequestAsync(new { method = "history", @params = new object[] { false }, id = 5 }); }
+            catch (Exception ex)
+            {
+                // NZBGet has the job either way
+                _logger.Debug($"[NZBGet] Could not check whether job {nzbId} was dropped: {ex.Message}");
+                return null;
+            }
+            foreach (var item in history.EnumerateArray())
             {
                 if (item.GetProperty("NZBID").GetInt32() == nzbId) return item.GetProperty("Status").GetString();
             }
@@ -222,7 +229,7 @@ namespace RetroArr.Core.Download
         private async Task<bool> EditQueueAsync(string command, int nzbId)
         {
             var result = await SendRpcRequestAsync(new { method = "editqueue", @params = new object[] { command, 0, "", new[] { nzbId } }, id = 10 });
-            if (result?.ValueKind == JsonValueKind.True) return true;
+            if (result.ValueKind == JsonValueKind.True) return true;
             _logger.Debug($"[NZBGet] editqueue {command} for {nzbId} did not apply");
             return false;
         }
@@ -231,73 +238,74 @@ namespace RetroArr.Core.Download
         {
             var statusList = new List<DownloadStatus>();
 
-            try
+            // 1. Get Queue (ListGroups)
+            var queue = await SendRpcRequestAsync(new { method = "listgroups", @params = new object[] { }, id = 3 });
+            foreach (var group in queue.EnumerateArray())
             {
-                // 1. Get Queue (ListGroups)
-                var listGroupsRequest = new { method = "listgroups", @params = new object[] { }, id = 3 };
-                var queueContent = await SendRpcRequestAsync(listGroupsRequest);
-                if (queueContent.HasValue)
+                statusList.Add(new DownloadStatus
                 {
-                    foreach (var group in queueContent.Value.EnumerateArray())
-                    {
-                        statusList.Add(new DownloadStatus
-                        {
-                            Id = group.GetProperty("NZBID").GetInt32().ToString(),
-                            Name = group.GetProperty("NZBName").GetString() ?? string.Empty,
-                            Size = ReadSize(group, "FileSize"),
-                            Progress = CalculateProgress(group),
-                            State = MapQueueStatus(group.GetProperty("Status").GetString()),
-                            Category = group.GetProperty("Category").GetString(),
-                            DownloadPath = group.GetProperty("DestDir").GetString()
-                        });
-                    }
-                }
-
-                // 2. Get History
-                var historyRequest = new { method = "history", @params = new object[] { false }, id = 4 };
-                var historyContent = await SendRpcRequestAsync(historyRequest);
-                if (historyContent.HasValue)
-                {
-                    foreach (var item in historyContent.Value.EnumerateArray())
-                    {
-                        statusList.Add(new DownloadStatus
-                        {
-                            Id = item.GetProperty("NZBID").GetInt32().ToString(),
-                            Name = item.GetProperty("NZBName").GetString() ?? string.Empty,
-                            Size = ReadSize(item, "FileSize"),
-                            Progress = 100,
-                            State = MapHistoryStatus(item.GetProperty("Status").GetString()),
-                            Category = item.GetProperty("Category").GetString(),
-                            // A post-processing script that moves the files reports their new place as FinalDir
-                            DownloadPath = item.TryGetProperty("FinalDir", out var finalDir) && !string.IsNullOrEmpty(finalDir.GetString())
-                                ? finalDir.GetString()
-                                : item.GetProperty("DestDir").GetString()
-                        });
-                    }
-                }
+                    Id = group.GetProperty("NZBID").GetInt32().ToString(),
+                    Name = group.GetProperty("NZBName").GetString() ?? string.Empty,
+                    Size = ReadSize(group, "FileSize"),
+                    Progress = CalculateProgress(group),
+                    State = MapQueueStatus(group.GetProperty("Status").GetString()),
+                    Category = group.GetProperty("Category").GetString(),
+                    DownloadPath = group.GetProperty("DestDir").GetString()
+                });
             }
-            catch (Exception ex)
+
+            // 2. Get History
+            var history = await SendRpcRequestAsync(new { method = "history", @params = new object[] { false }, id = 4 });
+            foreach (var item in history.EnumerateArray())
             {
-                _logger.Error($"[NZBGet] Error getting downloads: {ex.Message}");
+                var destDir = item.GetProperty("DestDir").GetString();
+                var finalDir = item.TryGetProperty("FinalDir", out var final) ? final.GetString() : null;
+                var job = new DownloadStatus
+                {
+                    Id = item.GetProperty("NZBID").GetInt32().ToString(),
+                    Name = item.GetProperty("NZBName").GetString() ?? string.Empty,
+                    Size = ReadSize(item, "FileSize"),
+                    Progress = 100,
+                    State = MapHistoryStatus(item.GetProperty("Status").GetString()),
+                    Category = item.GetProperty("Category").GetString(),
+                    // A post-processing script that moves the files reports their new place as FinalDir
+                    DownloadPath = string.IsNullOrEmpty(finalDir) ? destDir : finalDir
+                };
+                // NZBGet's completed or category folder holds every other job too, so it must never be handed to the importer
+                if (!string.IsNullOrEmpty(finalDir) && HoldsJobFolder(finalDir, destDir))
+                {
+                    job.DownloadPath = null;
+                    job.StatusMessages.Add($"A post-processing script moved this download straight into '{finalDir}' without a folder of its own, " +
+                        "so RetroArr can't tell its files from the rest of that folder and won't import it.");
+                }
+                statusList.Add(job);
             }
 
             return statusList;
         }
 
-        private async Task<JsonElement?> SendRpcRequestAsync(object request)
+        // The job's folder lies below the other one
+        private static bool HoldsJobFolder(string folder, string? jobFolder)
+        {
+            static string Normalize(string path) => path.Replace('\\', '/').TrimEnd('/') + "/";
+            return !string.IsNullOrEmpty(jobFolder) && Normalize(jobFolder) != Normalize(folder)
+                && Normalize(jobFolder).StartsWith(Normalize(folder), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private async Task<JsonElement> SendRpcRequestAsync(object request)
         {
             var json = JsonSerializer.Serialize(request, _json);
             var content = new StringContent(json, Encoding.UTF8, "application/json");
-            var response = await _httpClient.PostAsync(_baseUrl, content);
-            if (!response.IsSuccessStatusCode) return null;
+            using var response = await _httpClient.PostAsync(_baseUrl, content);
+            response.EnsureSuccessStatusCode();
 
             var responseContent = await response.Content.ReadAsStringAsync();
             using var doc = JsonDocument.Parse(responseContent);
-            if (doc.RootElement.TryGetProperty("result", out var result))
+            if (doc.RootElement.TryGetProperty("result", out var result) && result.ValueKind != JsonValueKind.Null)
             {
                 return result.Clone();
             }
-            return null;
+            throw new InvalidOperationException($"NZBGet refused the call: {responseContent}");
         }
 
         private float CalculateProgress(JsonElement group)

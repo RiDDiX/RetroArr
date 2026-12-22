@@ -27,6 +27,8 @@ namespace RetroArr.Core.Test.Download
             public int Port { get; }
             public string AddedKey { get; set; } = "torrent-added";
             public string Torrents { get; set; } = "[]";
+            // Answers every call with this status and body
+            public (int Status, string Body)? Refuse { get; set; }
             public List<string> Requests { get; } = new();
 
             public FakeTransmission()
@@ -68,13 +70,26 @@ namespace RetroArr.Core.Test.Download
                         "torrent-get" => $"{{\"torrents\":{Torrents}}}",
                         _ => "{}"
                     };
-                    var bytes = Encoding.UTF8.GetBytes($"{{\"arguments\":{arguments},\"result\":\"success\"}}");
+                    if (Refuse != null) ctx.Response.StatusCode = Refuse.Value.Status;
+                    var bytes = Encoding.UTF8.GetBytes(Refuse?.Body ?? $"{{\"arguments\":{arguments},\"result\":\"success\"}}");
                     await ctx.Response.OutputStream.WriteAsync(bytes);
                     ctx.Response.Close();
                 }
             }
 
             public void Dispose() => _listener.Close();
+        }
+
+        // An empty list would say that every download is gone
+        [TestCase(401, "", "401")]
+        [TestCase(409, "", "409")]
+        [TestCase(200, "{\"arguments\":{},\"result\":\"method name not recognized\"}", "not recognized")]
+        public void Downloads_WhenTransmissionRefuses_Throws(int status, string body, string reason)
+        {
+            using var transmission = new FakeTransmission { Refuse = (status, body) };
+            using var client = new TransmissionClient("127.0.0.1", transmission.Port, "u", "p");
+
+            Assert.That(async () => await client.GetDownloadsAsync(), Throws.Exception.With.Message.Contains(reason));
         }
 
         private const string Magnet = "magnet:?xt=urn:btih:abc123";

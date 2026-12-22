@@ -163,6 +163,72 @@ namespace RetroArr.Core.Test.Download
             Assert.That(tracked.StatusMessages, Does.Contain(status.StatusMessages[0]));
         }
 
+        // The poll writes the client's path, a check the mapped one, and either can come twice in a row
+        [Test]
+        public async Task Check_PathThatIsMappedAlready_StaysAsItIs()
+        {
+            var local = Directory.CreateDirectory(Path.Combine(_root, "dl")).FullName;
+            var folder = Directory.CreateDirectory(Path.Combine(local, "Old Game")).FullName;
+            var client = new DownloadClient { RemotePathMapping = "/remote/downloads", LocalPathMapping = local };
+            var tracked = Tracked(TrackedDownloadState.ImportPending, "/remote/downloads/Old Game");
+
+            await _service.CheckAsync(tracked, client);
+            await _service.CheckAsync(tracked, client);
+
+            Assert.That((tracked.State, tracked.OutputPath), Is.EqualTo((TrackedDownloadState.ImportPending, folder)), string.Join("; ", tracked.StatusMessages));
+
+            // The client's folder is a parent of the local one: the raw path looks mapped, but is not
+            client = new DownloadClient { RemotePathMapping = _root, LocalPathMapping = local };
+            var nested = Directory.CreateDirectory(Path.Combine(local, "dl", "Old Game")).FullName;
+            tracked = Tracked(TrackedDownloadState.ImportPending, Path.Combine(_root, "dl", "Old Game"));
+            await _service.CheckAsync(tracked, client);
+            await _service.CheckAsync(tracked, client);
+            Assert.That(tracked.OutputPath, Is.EqualTo(nested));
+
+            tracked = Tracked(TrackedDownloadState.ImportPending, "/somewhere/else/Old Game");
+            await _service.CheckAsync(tracked, new DownloadClient { RemotePathMapping = "/remote/downloads", LocalPathMapping = local });
+            Assert.That(tracked.State, Is.EqualTo(TrackedDownloadState.ImportBlocked));
+        }
+
+        // The import takes and deletes the whole folder, so a Usenet job that ended up in one with others is not imported.
+        // folder: where the job is, other: where another one is, both below the client's completed folder
+        [TestCase("complete/Old Game", "complete/Other", "SABnzbd", TrackedDownloadState.ImportPending)]
+        [TestCase("complete", "complete/Other", "SABnzbd", TrackedDownloadState.ImportBlocked)]
+        [TestCase("complete/sorted", "complete/sorted", "SABnzbd", TrackedDownloadState.ImportBlocked)]
+        [TestCase("complete/RetroArr", "complete/Other", "NZBGet", TrackedDownloadState.ImportBlocked)]
+        [TestCase("complete", "elsewhere/Other", "NZBGet", TrackedDownloadState.ImportBlocked)]
+        [TestCase("complete/sorted", "complete/sorted", "Transmission", TrackedDownloadState.ImportPending)]
+        public async Task Check_UsenetFolderThatHoldsOthers_IsNotImported(string folder, string other, string implementation, TrackedDownloadState expected)
+        {
+            var trackedService = new TrackedDownloadService(_root);
+            var factory = new DbFactory(_db);
+            var service = new CompletedDownloadService(null!, _tracker, trackedService,
+                new DownloadHistoryRepository(factory), new DownloadBlacklistRepository(factory), null!, NullLogger<CompletedDownloadService>.Instance);
+            string Dir(string path) => Directory.CreateDirectory(Path.Combine(_root, path)).FullName;
+            var client = new DownloadClient { Id = 1, Implementation = implementation, Category = "retroarr", RemotePathMapping = "/remote", LocalPathMapping = Dir("complete") };
+            string Remote(string path) => Dir(path).Replace(Path.Combine(_root, "complete"), "/remote", StringComparison.Ordinal);
+            trackedService.TrackDownload(new DownloadStatus { Id = "nzo_other", Name = "Other", DownloadPath = Remote(other), State = DownloadState.Completed }, 1, "client");
+            var tracked = trackedService.TrackDownload(new DownloadStatus { Id = "nzo_mine", Name = "Old Game", DownloadPath = Remote(folder), State = DownloadState.Completed }, 1, "client");
+            tracked.PlatformFolder = "snes";
+
+            await service.CheckAsync(tracked, client);
+
+            Assert.That(tracked.State, Is.EqualTo(expected), string.Join("; ", tracked.StatusMessages));
+        }
+
+        // NZBGet counts its jobs 1, 2, 3 on every server: the number of a blacklisted one names no other download
+        [TestCase("15", "Game B", false)]
+        [TestCase("15", "game a", true)]
+        [TestCase(Hash, "Renamed", true)]
+        public async Task Blacklist_ANumberAloneDoesNotMatch(string id, string title, bool expected)
+        {
+            var blacklist = new DownloadBlacklistRepository(new DbFactory(_db));
+            await blacklist.AddAsync(new DownloadBlacklistEntry { DownloadId = "15", Title = "Game A" });
+            await blacklist.AddAsync(new DownloadBlacklistEntry { DownloadId = Hash, Title = "Game H" });
+
+            Assert.That(await blacklist.IsBlacklistedAsync(id, title), Is.EqualTo(expected));
+        }
+
         private const string Hash = "0123456789abcdef0123456789abcdef01234567";
 
         private async Task AddRow(string downloadId, int clientId, string title, DownloadHistoryState state, long size = 0)

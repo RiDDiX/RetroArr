@@ -196,6 +196,8 @@ namespace RetroArr.Core.Download
             _logger.Info("[Deluge] connected to daemon.");
         }
 
+        public void Dispose() => _httpClient.Dispose();
+
         public async Task<bool> TestConnectionAsync()
         {
             await EnsureAuthenticatedAsync();
@@ -495,8 +497,9 @@ namespace RetroArr.Core.Download
             }
             var dictResult = await CallJsonRpcAsync<Dictionary<string, DelugeTorrentStatus>>("core.get_torrents_status", new object[] { filter, keys });
             
+            if (dictResult == null) throw new InvalidOperationException("Deluge did not list its torrents.");
+
             var list = new List<DownloadStatus>();
-            if (dictResult == null) return list;
 
             foreach (var kvp in dictResult)
             {

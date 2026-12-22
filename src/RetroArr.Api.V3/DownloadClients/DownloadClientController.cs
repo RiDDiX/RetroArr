@@ -164,31 +164,20 @@ namespace RetroArr.Api.V3.DownloadClients
             {
                 try
                 {
-                    IDownloadClient? client = null;
-                    if (config.Implementation.Equals("qBittorrent", StringComparison.OrdinalIgnoreCase))
-                    {
-                        client = new QBittorrentClient(config.Host, config.Port, config.Username ?? "", config.Password ?? "", config.UrlBase, config.Category);
-                    }
-                    else if (config.Implementation.Equals("Transmission", StringComparison.OrdinalIgnoreCase))
-                    {
-                        client = new TransmissionClient(config.Host, config.Port, config.Username ?? "", config.Password ?? "", config.Category);
-                    }
-                    else if (config.Implementation.Equals("SABnzbd", StringComparison.OrdinalIgnoreCase))
-                    {
-                        client = new SabnzbdClient(config.Host, config.Port, config.ApiKey ?? "", config.UrlBase, config.Category);
-                    }
-                    else if (config.Implementation.Equals("NZBGet", StringComparison.OrdinalIgnoreCase))
-                    {
-                        client = new NzbgetClient(config.Host, config.Port, config.Username ?? "", config.Password ?? "", config.UrlBase);
-                    }
-                    else if (config.Implementation.Equals("Deluge", StringComparison.OrdinalIgnoreCase))
-                    {
-                        client = new DelugeClient(config.Host, config.Port, config.Password ?? "", config.UseSsl, config.Category, config.AllowSelfSignedCert);
-                    }
-
+                    using var client = DownloadClientFactory.Create(config, config.Category);
                     if (client != null)
                     {
                         var downloads = await client.GetDownloadsAsync().WaitAsync(QueueClientTimeout);
+
+                        // Filter by configured category so only RetroArr-managed downloads are shown
+                        if (!string.IsNullOrEmpty(config.Category))
+                        {
+                            downloads = downloads.Where(d =>
+                                !string.IsNullOrEmpty(d.Category) &&
+                                d.Category.Equals(config.Category, StringComparison.OrdinalIgnoreCase)
+                            ).ToList();
+                        }
+
                         foreach (var d in downloads) 
                         {
                             d.ClientId = config.Id;
@@ -212,15 +201,6 @@ namespace RetroArr.Api.V3.DownloadClients
                                 if (tracked.GameId.HasValue && !d.GameId.HasValue)
                                     d.GameId = tracked.GameId;
                             }
-                        }
-
-                        // Filter by configured category so only RetroArr-managed downloads are shown
-                        if (!string.IsNullOrEmpty(config.Category))
-                        {
-                            downloads = downloads.Where(d =>
-                                !string.IsNullOrEmpty(d.Category) &&
-                                d.Category.Equals(config.Category, StringComparison.OrdinalIgnoreCase)
-                            ).ToList();
                         }
 
                         return downloads;
@@ -263,7 +243,7 @@ namespace RetroArr.Api.V3.DownloadClients
             var config = _clients.FirstOrDefault(c => c.Id == clientId);
             if (config == null) return NotFound("Client not found");
 
-            var client = CreateClient(config, config.Category);
+            using var client = DownloadClientFactory.Create(config, config.Category);
             if (client == null) return BadRequest("Unsupported client implementation");
 
             try 
@@ -365,7 +345,7 @@ namespace RetroArr.Api.V3.DownloadClients
             var config = _clients.FirstOrDefault(c => c.Id == clientId);
             if (config == null) return NotFound("Client not found");
 
-            IDownloadClient? client = CreateClient(config);
+            using var client = DownloadClientFactory.Create(config);
             if (client == null) return BadRequest("Unsupported client implementation");
 
             try
@@ -375,8 +355,9 @@ namespace RetroArr.Api.V3.DownloadClients
                 var download = downloads.FirstOrDefault(d => d.Id == decodedId);
                 // The queue lists the category-scoped view, which can hold items the plain list doesn't
                 // (SABnzbd's history window counts only that category there)
-                if (download == null && !string.IsNullOrEmpty(config.Category) && CreateClient(config, config.Category) is { } scoped)
+                if (download == null && !string.IsNullOrEmpty(config.Category))
                 {
+                    using var scoped = DownloadClientFactory.Create(config, config.Category)!;
                     download = (await scoped.GetDownloadsAsync()).FirstOrDefault(d => d.Id == decodedId);
                 }
                 if (download == null || !InCategory(config, download)) return NotFound($"Download '{decodedId}' not found in client");
@@ -433,27 +414,12 @@ namespace RetroArr.Api.V3.DownloadClients
             }
         }
 
-        private IDownloadClient? CreateClient(DownloadClient config, string? category = null)
-        {
-            if (config.Implementation.Equals("qBittorrent", StringComparison.OrdinalIgnoreCase))
-                return new QBittorrentClient(config.Host, config.Port, config.Username ?? "", config.Password ?? "", config.UrlBase, category);
-            if (config.Implementation.Equals("Transmission", StringComparison.OrdinalIgnoreCase))
-                return new TransmissionClient(config.Host, config.Port, config.Username ?? "", config.Password ?? "", category);
-            if (config.Implementation.Equals("SABnzbd", StringComparison.OrdinalIgnoreCase))
-                return new SabnzbdClient(config.Host, config.Port, config.ApiKey ?? "", config.UrlBase, category);
-            if (config.Implementation.Equals("NZBGet", StringComparison.OrdinalIgnoreCase))
-                return new NzbgetClient(config.Host, config.Port, config.Username ?? "", config.Password ?? "", config.UrlBase);
-            if (config.Implementation.Equals("Deluge", StringComparison.OrdinalIgnoreCase))
-                return new DelugeClient(config.Host, config.Port, config.Password ?? "", config.UseSsl, category, config.AllowSelfSignedCert);
-            return null;
-        }
-
         private async Task<bool> HandleDownloadAction(int clientId, string downloadId, Func<IDownloadClient, string, Task<bool>> action)
         {
             var config = _clients.FirstOrDefault(c => c.Id == clientId);
             if (config == null) return false;
 
-            var client = CreateClient(config, config.Category);
+            using var client = DownloadClientFactory.Create(config, config.Category);
             if (client == null) return false;
 
             try 
@@ -505,7 +471,7 @@ namespace RetroArr.Api.V3.DownloadClients
 
                 if (request.Implementation.Equals("qBittorrent", StringComparison.OrdinalIgnoreCase))
                 {
-                    var qbClient = new QBittorrentClient(
+                    using var qbClient = new QBittorrentClient(
                         request.Host,
                         request.Port,
                         request.Username ?? string.Empty,
@@ -521,7 +487,7 @@ namespace RetroArr.Api.V3.DownloadClients
                 }
                 else if (request.Implementation.Equals("Transmission", StringComparison.OrdinalIgnoreCase))
                 {
-                    var transmissionClient = new TransmissionClient(
+                    using var transmissionClient = new TransmissionClient(
                         request.Host,
                         request.Port,
                         request.Username ?? string.Empty,
@@ -536,7 +502,7 @@ namespace RetroArr.Api.V3.DownloadClients
                 }
                 else if (request.Implementation.Equals("SABnzbd", StringComparison.OrdinalIgnoreCase))
                 {
-                    var sabClient = new SabnzbdClient(
+                    using var sabClient = new SabnzbdClient(
                         request.Host,
                         request.Port,
                         request.ApiKey ?? string.Empty,
@@ -551,7 +517,7 @@ namespace RetroArr.Api.V3.DownloadClients
                 }
                 else if (request.Implementation.Equals("NZBGet", StringComparison.OrdinalIgnoreCase))
                 {
-                    var nzbClient = new NzbgetClient(
+                    using var nzbClient = new NzbgetClient(
                         request.Host,
                         request.Port,
                         request.Username ?? string.Empty,
@@ -567,7 +533,7 @@ namespace RetroArr.Api.V3.DownloadClients
                 }
                 else if (request.Implementation.Equals("Deluge", StringComparison.OrdinalIgnoreCase))
                 {
-                    var delugeClient = new DelugeClient(
+                    using var delugeClient = new DelugeClient(
                         request.Host,
                         request.Port,
                         request.Password ?? string.Empty,
@@ -681,7 +647,7 @@ namespace RetroArr.Api.V3.DownloadClients
 
                 if (client.Implementation.Equals("qBittorrent", StringComparison.OrdinalIgnoreCase))
                 {
-                    var qbClient = new QBittorrentClient(
+                    using var qbClient = new QBittorrentClient(
                         client.Host,
                         client.Port,
                         client.Username ?? string.Empty,
@@ -710,13 +676,13 @@ namespace RetroArr.Api.V3.DownloadClients
                             _logger.Error($"[DownloadClient] Failover: Found Usenet client {usenetClient.Implementation}. Trying...");
                             if (usenetClient.Implementation.Equals("SABnzbd", StringComparison.OrdinalIgnoreCase))
                             {
-                                var sabClient = new SabnzbdClient(usenetClient.Host, usenetClient.Port, usenetClient.ApiKey ?? string.Empty, usenetClient.UrlBase);
+                                using var sabClient = new SabnzbdClient(usenetClient.Host, usenetClient.Port, usenetClient.ApiKey ?? string.Empty, usenetClient.UrlBase);
                                 if (await sabClient.AddNzbAsync(request.Url, usenetClient.Category ?? string.Empty))
                                     return Ok(new { message = "Added to SABnzbd (Failover from Torrent)" });
                             }
                             else if (usenetClient.Implementation.Equals("NZBGet", StringComparison.OrdinalIgnoreCase))
                             {
-                                var nzbClient = new NzbgetClient(usenetClient.Host, usenetClient.Port, usenetClient.Username ?? string.Empty, usenetClient.Password ?? string.Empty, usenetClient.UrlBase);
+                                using var nzbClient = new NzbgetClient(usenetClient.Host, usenetClient.Port, usenetClient.Username ?? string.Empty, usenetClient.Password ?? string.Empty, usenetClient.UrlBase);
                                 if (await nzbClient.AddNzbAsync(request.Url, usenetClient.Category ?? string.Empty))
                                     return Ok(new { message = "Added to NZBGet (Failover from Torrent)" });
                             }
@@ -727,7 +693,7 @@ namespace RetroArr.Api.V3.DownloadClients
                 }
                 else if (client.Implementation.Equals("Transmission", StringComparison.OrdinalIgnoreCase))
                 {
-                    var transmissionClient = new TransmissionClient(
+                    using var transmissionClient = new TransmissionClient(
                         client.Host,
                         client.Port,
                         client.Username ?? string.Empty,
@@ -748,7 +714,7 @@ namespace RetroArr.Api.V3.DownloadClients
                 }
                 else if (client.Implementation.Equals("SABnzbd", StringComparison.OrdinalIgnoreCase))
                 {
-                    var sabClient = new SabnzbdClient(
+                    using var sabClient = new SabnzbdClient(
                         client.Host,
                         client.Port,
                         client.ApiKey ?? string.Empty,
@@ -768,7 +734,7 @@ namespace RetroArr.Api.V3.DownloadClients
                 }
                 else if (client.Implementation.Equals("NZBGet", StringComparison.OrdinalIgnoreCase))
                 {
-                    var nzbClient = new NzbgetClient(
+                    using var nzbClient = new NzbgetClient(
                         client.Host,
                         client.Port,
                         client.Username ?? string.Empty,
@@ -789,7 +755,7 @@ namespace RetroArr.Api.V3.DownloadClients
                 }
                 else if (client.Implementation.Equals("Deluge", StringComparison.OrdinalIgnoreCase))
                 {
-                    var delugeClient = new DelugeClient(
+                    using var delugeClient = new DelugeClient(
                         client.Host,
                         client.Port,
                         client.Password ?? string.Empty,

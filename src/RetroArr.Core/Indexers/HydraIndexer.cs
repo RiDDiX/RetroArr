@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Net.Http;
 using System.Threading.Tasks;
 using System.Text.Json;
@@ -116,18 +117,19 @@ namespace RetroArr.Core.Indexers
             return results;
         }
 
-        private long ParseSize(string sizeStr)
+        internal static long ParseSize(string? sizeStr)
         {
             if (string.IsNullOrWhiteSpace(sizeStr)) return 0;
             sizeStr = sizeStr.ToUpperInvariant();
             
             double multiplier = 1;
-            if (sizeStr.Contains("GB")) multiplier = 1024 * 1024 * 1024;
+            if (sizeStr.Contains("TB")) multiplier = 1024.0 * 1024 * 1024 * 1024;
+            else if (sizeStr.Contains("GB")) multiplier = 1024 * 1024 * 1024;
             else if (sizeStr.Contains("MB")) multiplier = 1024 * 1024;
             else if (sizeStr.Contains("KB")) multiplier = 1024;
 
             var numberPart = new string(sizeStr.Where(c => char.IsDigit(c) || c == '.').ToArray());
-            if (double.TryParse(numberPart, out var sizeVal))
+            if (double.TryParse(numberPart, NumberStyles.Float, CultureInfo.InvariantCulture, out var sizeVal))
             {
                 return (long)(sizeVal * multiplier);
             }

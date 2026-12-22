@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Diagnostics.CodeAnalysis;
 using RetroArr.Core.IO;
+using RetroArr.Core.Notifications;
 
 namespace RetroArr.Core.Download.TrackedDownloads
 {
@@ -23,8 +24,11 @@ namespace RetroArr.Core.Download.TrackedDownloads
         private readonly string _persistencePath;
         private readonly object _saveLock = new();
 
-        public TrackedDownloadService(string configDirectory)
+        private readonly WebhookQueue? _webhooks;
+
+        public TrackedDownloadService(string configDirectory, WebhookQueue? webhooks = null)
         {
+            _webhooks = webhooks;
             _persistencePath = Path.Combine(configDirectory, "tracked_downloads.json");
             Load();
         }
@@ -145,6 +149,13 @@ namespace RetroArr.Core.Download.TrackedDownloads
             // A failed grab no longer holds back the monitor's next search for the game, and is not sent again by it.
             // A retry the client runs as a new job holds it back again.
             var failedNow = tracked.State == TrackedDownloadState.DownloadFailed;
+            // Only for what RetroArr grabbed itself, the client may hold any other download
+            if (!string.IsNullOrEmpty(download.PlatformFolder) || download.GameId.HasValue)
+            {
+                if (failedNow && !failedBefore) PostWebhook(WebhookEvents.OnDownloadFailed, tracked);
+                else if (!trackedBefore && IsWorking(download.State) && download.State != DownloadState.Completed)
+                    PostWebhook(WebhookEvents.OnDownloadStarted, tracked);
+            }
             if (failedNow)
             {
                 // Marked when it fails and checked again only once a grab was stored since, which may be this very job (a
@@ -169,6 +180,16 @@ namespace RetroArr.Core.Download.TrackedDownloads
             return tracked;
         }
 
+        private void PostWebhook(WebhookEvents eventType, TrackedDownload tracked) => _webhooks?.Post(eventType, new
+        {
+            title = tracked.Title,
+            client = tracked.DownloadClientName,
+            platform = tracked.PlatformFolder,
+            gameId = tracked.GameId,
+            size = tracked.Size,
+            reason = eventType == WebhookEvents.OnDownloadFailed ? tracked.StatusMessages.FirstOrDefault() : null
+        });
+
         public List<TrackedDownload> GetTrackedDownloads()
         {
             return _cache.Values.ToList();
@@ -187,13 +208,20 @@ namespace RetroArr.Core.Download.TrackedDownloads
         public int ReconcileWithClientIds(HashSet<(int ClientId, string DownloadId)> activeClientIds)
         {
             int removed = 0;
+            var changed = false;
             var allTracked = _cache.Values.ToList();
 
             foreach (var tracked in allTracked)
             {
                 // If the client still reports this download, skip
                 if (activeClientIds.Contains(Key(tracked)))
+                {
+                    changed |= tracked.UnlistedSince != null;
+                    tracked.UnlistedSince = null;
                     continue;
+                }
+                changed |= tracked.UnlistedSince == null;
+                var unlisted = DateTime.UtcNow - (tracked.UnlistedSince ??= DateTime.UtcNow);
 
                 // Terminal states: remove from cache immediately
                 if (tracked.State == TrackedDownloadState.Imported ||
@@ -219,8 +247,7 @@ namespace RetroArr.Core.Download.TrackedDownloads
                     tracked.State == TrackedDownloadState.ImportBlocked ||
                     tracked.State == TrackedDownloadState.Importing)
                 {
-                    var age = DateTime.UtcNow - tracked.Added;
-                    if (age.TotalHours > 1)
+                    if (unlisted.TotalHours > 1)
                     {
                         _logger.Info($"[TrackedDownload] Removing stale import entry '{tracked.Title}' - not in client queue for over 1h.");
                         _cache.TryRemove(Key(tracked), out _);
@@ -232,8 +259,7 @@ namespace RetroArr.Core.Download.TrackedDownloads
                 // ImportFailed: keep for user visibility, but clean up after 24h
                 if (tracked.State == TrackedDownloadState.ImportFailed)
                 {
-                    var age = DateTime.UtcNow - tracked.Added;
-                    if (age.TotalHours > 24)
+                    if (unlisted.TotalHours > 24)
                     {
                         _cache.TryRemove(Key(tracked), out _);
                         removed++;
@@ -244,8 +270,8 @@ namespace RetroArr.Core.Download.TrackedDownloads
             if (removed > 0)
             {
                 _logger.Info($"[TrackedDownload] Reconciliation removed {removed} stale entries.");
-                Save();
             }
+            if (changed || removed > 0) Save();
 
             return removed;
         }

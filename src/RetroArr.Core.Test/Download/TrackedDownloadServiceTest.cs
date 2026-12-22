@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
@@ -29,6 +30,39 @@ namespace RetroArr.Core.Test.Download
             State = state,
             Size = size,
         };
+
+        // The grace runs from when the client stopped listing it, not from when it was added, and goes on after a restart
+        [TestCase(TrackedDownloadState.ImportPending, 1)]
+        [TestCase(TrackedDownloadState.ImportBlocked, 1)]
+        [TestCase(TrackedDownloadState.ImportFailed, 24)]
+        public void Reconcile_GraceCountsFromWhenTheClientStoppedListingIt(TrackedDownloadState state, int hours)
+        {
+            var none = new HashSet<(int, string)>();
+            var service = new TrackedDownloadService(_root);
+            var tracked = service.TrackDownload(Status("nzo_1", "Game A"), 1, "SABnzbd");
+            tracked.State = state;
+            tracked.Added = DateTime.UtcNow.AddDays(-3);
+
+            service.ReconcileWithClientIds(none);
+
+            service = new TrackedDownloadService(_root);
+            tracked = service.Find(1, "nzo_1")!;
+            Assert.That(tracked, Is.Not.Null, "a download that took long had no grace");
+            Assert.That(tracked.UnlistedSince, Is.EqualTo(DateTime.UtcNow).Within(TimeSpan.FromMinutes(1)), "a restart would start it again");
+
+            // Listed again in between: the next time counts anew
+            service.ReconcileWithClientIds(new HashSet<(int, string)> { (1, "nzo_1") });
+            Assert.That(tracked.UnlistedSince, Is.Null);
+
+            tracked.UnlistedSince = DateTime.UtcNow.AddHours(-hours).AddMinutes(1);
+            service.ReconcileWithClientIds(none);
+            Assert.That(service.Find(1, "nzo_1"), Is.Not.Null);
+
+            tracked.UnlistedSince = DateTime.UtcNow.AddHours(-hours).AddMinutes(-1);
+            service.ReconcileWithClientIds(none);
+            Assert.That(service.Find(1, "nzo_1"), Is.Null);
+            Assert.That(new TrackedDownloadService(_root).Find(1, "nzo_1"), Is.Null, "back after a restart");
+        }
 
         // NZBGet and other clients count their ids from 1: the same number from two clients is two downloads
         [Test]

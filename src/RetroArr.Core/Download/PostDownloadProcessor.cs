@@ -13,6 +13,7 @@ using SharpCompress.Archives.Rar;
 using SharpCompress.Common;
 using System.Text.RegularExpressions;
 using RetroArr.Core.MetadataSource;
+using RetroArr.Core.Notifications;
 
 namespace RetroArr.Core.Download
 {
@@ -28,6 +29,7 @@ namespace RetroArr.Core.Download
         private readonly IArchiveService _archiveService;
         private readonly TitleCleanerService _titleCleaner;
         private readonly FileRenamer? _fileRenamer;
+        private readonly WebhookQueue? _webhooks;
 
         public PostDownloadProcessor(
             ConfigurationService configService,
@@ -36,7 +38,8 @@ namespace RetroArr.Core.Download
             IGameMetadataServiceFactory metadataFactory,
             IArchiveService archiveService,
             TitleCleanerService titleCleaner,
-            FileRenamer? fileRenamer = null)
+            FileRenamer? fileRenamer = null,
+            WebhookQueue? webhooks = null)
         {
             _configService = configService;
             _fileMover = fileMover;
@@ -45,6 +48,7 @@ namespace RetroArr.Core.Download
             _archiveService = archiveService;
             _titleCleaner = titleCleaner;
             _fileRenamer = fileRenamer;
+            _webhooks = webhooks;
         }
 
         public async System.Threading.Tasks.Task<PostDownloadResult> ProcessCompletedDownloadAsync(DownloadStatus download)
@@ -75,9 +79,11 @@ namespace RetroArr.Core.Download
                     extracted = new HashSet<string>(StringComparer.Ordinal);
                     RemoveStaleStaging(download.DownloadPath);
                 }
-                extractionFailures = ExtractArchives(download.DownloadPath, keep, extracted);
-                if (extractionFailures.Count > 0 && !settings.EnableAutoMove)
+                extractionFailures = ExtractArchives(download.DownloadPath, keep, extracted, FileRenamer.IsRomsetPlatform(await ImportPlatformAsync(download)));
+                if (extractionFailures.Count > 0)
                 {
+                    // The retry extracts them again; it would take what stays for files the torrent ships
+                    if (extracted != null) RemoveCreated(extracted);
                     var failedList = string.Join(", ", extractionFailures.Select(Path.GetFileName));
                     return PostDownloadResult.Fail($"Extraction failed after retries: {failedList}");
                 }
@@ -105,15 +111,36 @@ namespace RetroArr.Core.Download
             return PostDownloadResult.Fail("Auto-move is disabled in post-download settings.");
         }
 
+        // The platform the import goes to, as ImportToGameFolder picks it
+        private async System.Threading.Tasks.Task<Platform?> ImportPlatformAsync(DownloadStatus download)
+        {
+            var game = download.GameId.HasValue ? await _gameRepository.GetByIdAsync(download.GameId.Value) : null;
+            var gamePlatform = PlatformDefinitions.AllPlatforms.FirstOrDefault(p => p.Id == game?.PlatformId);
+            return DownloadPlatform(download, gamePlatform) ?? gamePlatform;
+        }
+
+        // Grabs store the native folder name ("segacd"), the game's folder may be RetroBat's or Batocera's ("megacd"),
+        // so the platforms are compared, the game's own first: a folder name can belong to more than one.
+        // "unknown" is the release detector's no-match marker, not a platform choice.
+        private static Platform? DownloadPlatform(DownloadStatus download, Platform? gamePlatform)
+        {
+            var folder = download.PlatformFolder ?? "";
+            if (string.Equals(folder, "unknown", StringComparison.OrdinalIgnoreCase)) return null;
+            return gamePlatform != null && gamePlatform.MatchesFolderName(folder)
+                ? gamePlatform
+                : PlatformDefinitions.AllPlatforms.FirstOrDefault(p => p.MatchesFolderName(folder));
+        }
+
         private const string ExtractStagingPrefix = ".retroarr-extract-";
 
-        private List<string> ExtractArchives(string path, HashSet<string>? keep, HashSet<string>? extracted)
+        // romsets: a zip or 7z is the game itself and stays packed. A set is never a rar, that is how the release came.
+        private List<string> ExtractArchives(string path, HashSet<string>? keep, HashSet<string>? extracted, bool romsets)
         {
             // A torrent's own files have to stay as they are, so extract beside them and only add what's new
             var staging = extracted != null ? Path.Combine(path, ExtractStagingPrefix + Guid.NewGuid().ToString("N")) : null;
             var failed = new List<string>();
             var files = Directory.EnumerateFiles(path, "*.*", SearchOption.AllDirectories).ToList();
-            var archives = files.Where(f => _archiveService.IsArchive(f)).ToList();
+            var archives = files.Where(f => _archiveService.IsArchive(f) && (!romsets || f.EndsWith(".rar", StringComparison.OrdinalIgnoreCase))).ToList();
 
             const int maxAttempts = 3;
 
@@ -386,13 +413,14 @@ namespace RetroArr.Core.Download
                 if (candidates.Count > 0)
                 {
                     var primary = PickPrimary(candidates, gameFolder, platform);
-                    await AddMovedGameToLibraryAsync(containerName, primary, ownFolder || shouldNest, _metadataFactory.CreateService(), download.PlatformFolder,
+                    var addError = await AddMovedGameToLibraryAsync(containerName, primary, ownFolder || shouldNest, _metadataFactory.CreateService(), download.PlatformFolder,
                         IsInstallerPick(primary, platform, candidates));
+                    if (addError != null) return NotAdded(containerName, gameFolder, addError);
                 }
 
                 if (!sourceInLibrary)
                 {
-                    DeleteSource(download.DownloadPath, keep);
+                    DeleteSource(download.DownloadPath, keep, files);
                 }
 
                 return PostDownloadResult.Ok(gameFolder);
@@ -409,8 +437,9 @@ namespace RetroArr.Core.Download
 
                     if (CheckTarget(destPath, file) == ImportTarget.AlreadyThere || _fileMover.ImportFile(file, destPath))
                     {
-                        await AddMovedGameToLibraryAsync(containerName, destPath, ownFolder, _metadataFactory.CreateService(), download.PlatformFolder,
+                        var addError = await AddMovedGameToLibraryAsync(containerName, destPath, ownFolder, _metadataFactory.CreateService(), download.PlatformFolder,
                             IsInstallerPick(destPath, platform, new[] { destPath }));
+                        if (addError != null) return NotAdded(containerName, destPath, addError);
 
                         if (!SamePath(file, destPath)) DeleteSource(file, keep);
 
@@ -450,11 +479,7 @@ namespace RetroArr.Core.Download
                 ? null
                 : download.PlatformFolder;
 
-            // Grabs store the native folder name ("segacd"), the game's folder may be RetroBat's or Batocera's ("megacd"),
-            // so the platforms are compared, the game's own first: a folder name can belong to more than one
-            var downloadPlatformDef = gamePlatform != null && gamePlatform.MatchesFolderName(downloadPlatformFolder ?? "")
-                ? gamePlatform
-                : PlatformDefinitions.AllPlatforms.FirstOrDefault(p => p.MatchesFolderName(downloadPlatformFolder ?? ""));
+            var downloadPlatformDef = DownloadPlatform(download, gamePlatform);
 
             // If download platform differs from game platform, look for a matching game entry on that platform
             if (downloadPlatformDef != null && downloadPlatformDef.Id != game.PlatformId)
@@ -778,20 +803,21 @@ namespace RetroArr.Core.Download
 
             KeepImported(extracted, done.Select(e => e.Dest));
             if (leftOut) _logger.Warn($"[PostDownload] Not every file of {source} was imported, keeping it");
-            else CleanUpSource(source, isDirectory, importFolder, done, keep);
+            else CleanUpSource(source, isDirectory, importFolder, done, keep, files);
             _logger.Info($"[PostDownload] Game-targeted import complete: {done.Count} file(s) -> {importFolder} [Type: {contentType}]");
             return PostDownloadResult.Ok(targetFolder);
         }
 
         // ownFolder: the file's folder holds this game only. A folder other games are in as well is no game's path,
         // the file is, as the scan has it for loose ROMs. installer: the file is an installer to run, not the game.
-        private async System.Threading.Tasks.Task AddMovedGameToLibraryAsync(string title, string path, bool ownFolder, GameMetadataService metadataService, string? platformFolder,
+        // Returns why the game could not be added, null when it was.
+        private async System.Threading.Tasks.Task<string?> AddMovedGameToLibraryAsync(string title, string path, bool ownFolder, GameMetadataService metadataService, string? platformFolder,
             bool installer)
         {
             try
             {
                 // Only add if not already present
-                if ((await _gameRepository.GetPathRowsAsync()).Any(g => g.ExecutablePath == path)) return;
+                if ((await _gameRepository.GetPathRowsAsync()).Any(g => g.ExecutablePath == path)) return null;
                 var gamePath = ownFolder ? Path.GetDirectoryName(path) : path;
 
                 // Resolve PlatformId from folder name
@@ -799,9 +825,10 @@ namespace RetroArr.Core.Download
 
                 // Check for existing game with same title+platform to avoid unique constraint violation
                 // The lowest id, as the library's row order gave it
-                var existingByTitlePlatform = (await _gameRepository.FindByTitleAsync(platformId, title)).MinBy(g => g.Id);
-                if (existingByTitlePlatform != null)
+                async System.Threading.Tasks.Task<bool> LinkExistingAsync(string name)
                 {
+                    var existingByTitlePlatform = (await _gameRepository.FindByTitleAsync(platformId, name)).MinBy(g => g.Id);
+                    if (existingByTitlePlatform == null) return false;
                     var landedThere = false;
                     await _gameRepository.UpdateFieldsAsync(existingByTitlePlatform.Id, g =>
                     {
@@ -817,19 +844,27 @@ namespace RetroArr.Core.Download
                     // when its path is what landed: a path elsewhere is the scan's to check. An installer keeps its status.
                     if (landedThere) await _gameRepository.ApplyContentStateAsync(existingByTitlePlatform.Id, GameContent.Present, DateTime.UtcNow, gamePath);
                     _logger.Info($"[PostDownload] Updated existing game '{existingByTitlePlatform.Title}' (ID: {existingByTitlePlatform.Id}) with new paths.");
-                    return;
+                    return true;
                 }
+                if (await LinkExistingAsync(title)) return null;
 
                 // CLEAN TITLE for search using the same logic as the scanner
                 var (cleanTitle, _) = _titleCleaner.CleanGameTitle(title);
 
-                var searchResults = await metadataService.SearchGamesAsync(cleanTitle);
                 Game? game = null;
-
-                if (searchResults.Any())
+                try
                 {
-                    game = await metadataService.GetGameMetadataAsync(searchResults.First().IgdbId!.Value);
+                    // Only IGDB's hits have an IGDB id, the other sources' come with their metadata
+                    game = (await metadataService.SearchGamesAsync(cleanTitle)).FirstOrDefault();
+                    if (game?.IgdbId != null) game = await metadataService.GetGameMetadataAsync(game.IgdbId.Value);
                 }
+                catch (Exception ex)
+                {
+                    game = null;
+                    _logger.Warn($"[PostDownload] No metadata for '{cleanTitle}': {ex.Message}");
+                }
+                // The title as the metadata has it can be in the library already, the one above lost its ':' as a folder name
+                if (game != null && await LinkExistingAsync(game.Title)) return null;
 
                 bool unresolvedPlatform = platformId == Games.PlatformDefinitions.UnknownPlatformId;
                 if (game != null)
@@ -849,6 +884,7 @@ namespace RetroArr.Core.Download
                     ApplyContentFound(game);
 
                     await _gameRepository.AddAsync(game);
+                    _webhooks?.PostGame(WebhookEvents.OnGameAdded, game);
                     _logger.Info($"[PostDownload] added '{game.Title}' to library (Platform: {platformFolder}, PlatformId: {platformId}, IGDB: {game.IgdbId}).");
                 }
                 else
@@ -868,14 +904,20 @@ namespace RetroArr.Core.Download
                     };
                     ApplyContentFound(fallbackGame);
                     await _gameRepository.AddAsync(fallbackGame);
+                    _webhooks?.PostGame(WebhookEvents.OnGameAdded, fallbackGame);
                     _logger.Info($"[PostDownload] Added '{title}' to library without metadata (Platform: {platformFolder}, PlatformId: {platformId}).");
                 }
+                return null;
             }
             catch (Exception ex)
             {
                 _logger.Error($"[PostDownload] Error adding game to library: {ex.Message}");
+                return ex.Message;
             }
         }
+
+        private static PostDownloadResult NotAdded(string title, string destination, string error) =>
+            PostDownloadResult.Fail($"Imported into {destination} but could not add '{title}' to the library, the source stays for a retry. {error}");
 
         // A new game whose files are there is in the library, as after a targeted import, and not a released game it lacks.
         // An installer keeps its status.
@@ -1394,7 +1436,7 @@ namespace RetroArr.Core.Download
             return false;
         }
 
-        private static string FullDir(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        internal static string FullDir(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
         // A library root or a platform folder in one: as a game's path, the content check can't tell anything from it
         private static bool IsLibraryFolder(string path, IReadOnlyList<string> roots)
@@ -1410,13 +1452,13 @@ namespace RetroArr.Core.Download
         private static bool TitledPattern(MediaSettings settings) =>
             settings.UseDestinationPattern && settings.DestinationPathPattern?.Contains("{Title}", StringComparison.Ordinal) == true;
 
-        private static bool IsUnder(string path, string folder)
+        internal static bool IsUnder(string path, string folder)
         {
             var prefix = Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
             return path.Length > prefix.Length && path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static void CleanUpSource(string source, bool isDirectory, string importFolder, List<ImportEntry> done, HashSet<string>? keep)
+        private static void CleanUpSource(string source, bool isDirectory, string importFolder, List<ImportEntry> done, HashSet<string>? keep, string[] files)
         {
             if (!isDirectory)
             {
@@ -1427,7 +1469,7 @@ namespace RetroArr.Core.Download
             var folder = FullDir(importFolder);
             if (keep != null || !(string.Equals(dl, folder, StringComparison.OrdinalIgnoreCase) || IsUnder(dl, folder)))
             {
-                DeleteSource(source, keep);
+                DeleteSource(source, keep, files);
             }
             else if (IsUnder(dl, folder))
             {
@@ -1448,7 +1490,7 @@ namespace RetroArr.Core.Download
             extracted.RemoveWhere(x => paths.Contains(Path.GetFullPath(x)));
         }
 
-        private static bool SamePath(string a, string b) =>
+        internal static bool SamePath(string a, string b) =>
             string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
 
         private static readonly string[] TorrentClients = { "qBittorrent", "Transmission", "Deluge" };
@@ -1456,8 +1498,10 @@ namespace RetroArr.Core.Download
         private bool IsTorrentDownload(DownloadStatus download)
         {
             var implementation = _configService.LoadDownloadClients().FirstOrDefault(c => c.Id == download.ClientId)?.Implementation;
-            return TorrentClients.Contains(implementation, StringComparer.OrdinalIgnoreCase);
+            return IsTorrentClient(implementation);
         }
+
+        internal static bool IsTorrentClient(string? implementation) => TorrentClients.Contains(implementation, StringComparer.OrdinalIgnoreCase);
 
         // Moves nothing if any file would land on something that isn't ours (only files an earlier
         // archive of the same run put there may be replaced). 'extracted' collects the files and folders it creates.
@@ -1539,7 +1583,8 @@ namespace RetroArr.Core.Download
             return keep == null ? files : files.Where(f => !keep.Contains(f)).ToArray();
         }
 
-        private static void DeleteSource(string? path, HashSet<string>? keep)
+        // files: what the import read of a folder. Anything else that is in it by now came from another download and stays.
+        private static void DeleteSource(string? path, HashSet<string>? keep, string[]? files = null)
         {
             if (keep != null)
             {
@@ -1554,13 +1599,25 @@ namespace RetroArr.Core.Download
             try
             {
                 _logger.Info($"[PostDownload] Cleaning up source: {path}");
-                if (Directory.Exists(path)) Directory.Delete(path, true);
+                if (Directory.Exists(path)) DeleteImported(path, files?.ToHashSet() ?? new HashSet<string>());
                 else File.Delete(path!);
             }
             catch (Exception ex)
             {
                 _logger.Warn($"[PostDownload] Warning: Could not delete source {path}: {ex.Message}");
             }
+        }
+
+        private static void DeleteImported(string folder, HashSet<string> files)
+        {
+            foreach (var file in Directory.GetFiles(folder).Where(files.Contains)) File.Delete(file);
+            foreach (var sub in Directory.GetDirectories(folder))
+            {
+                // A link goes, the folder it points to stays
+                if (new DirectoryInfo(sub).LinkTarget != null) Directory.Delete(sub);
+                else DeleteImported(sub, files);
+            }
+            if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
         }
     }
 }

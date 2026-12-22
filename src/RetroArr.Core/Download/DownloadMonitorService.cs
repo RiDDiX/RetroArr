@@ -63,18 +63,16 @@ namespace RetroArr.Core.Download
                     {
                         // Phase 1: Refresh tracked downloads from all clients
                         var seenDownloadIds = new HashSet<(int, string)>();
-                        var allRefreshed = true;
                         foreach (var clientConfig in enabledClients)
                         {
-                            allRefreshed &= await RefreshClientDownloadsAsync(clientConfig, seenDownloadIds);
+                            if (await RefreshClientDownloadsAsync(clientConfig, seenDownloadIds)) continue;
+                            // A client that could not be polled reports none, which would drop all of its entries
+                            seenDownloadIds.UnionWith(_trackedDownloadService.GetTrackedDownloads()
+                                .Where(t => t.DownloadClientId == clientConfig.Id).Select(t => (t.DownloadClientId, t.DownloadId)));
                         }
 
-                        // Phase 1.5: Reconcile - remove stale entries no longer in any client. A client that could not be
-                        // polled reports none, which would drop all of its entries.
-                        if (allRefreshed)
-                            _trackedDownloadService.ReconcileWithClientIds(seenDownloadIds);
-                        else
-                            _logger.LogInformation("[DownloadMonitor] Skipping reconcile, not every download client could be polled.");
+                        // Phase 1.5: Reconcile - remove stale entries no longer in any client.
+                        _trackedDownloadService.ReconcileWithClientIds(seenDownloadIds);
 
                         // Phase 2: Process tracked downloads (Check + Import)
                         if (settings.EnableAutoMove)
@@ -86,7 +84,7 @@ namespace RetroArr.Core.Download
                     // 0 or less would poll the clients without a pause
                     await Task.Delay(TimeSpan.FromSeconds(Math.Max(5, settings.MonitorIntervalSeconds)), stoppingToken);
                 }
-                catch (OperationCanceledException) { }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "[DownloadMonitor] Error in monitor loop");
@@ -102,7 +100,7 @@ namespace RetroArr.Core.Download
         /// </summary>
         internal async Task<bool> RefreshClientDownloadsAsync(DownloadClient config, HashSet<(int, string)> seenDownloadIds)
         {
-            IDownloadClient? client = CreateClient(config);
+            using var client = DownloadClientFactory.Create(config, config.Category);
             if (client == null) return true;
 
             try
@@ -186,21 +184,6 @@ namespace RetroArr.Core.Download
                     _logger.LogError(ex, "[DownloadMonitor] Error processing tracked download '{Title}'", tracked.Title);
                 }
             }
-        }
-
-        private static IDownloadClient? CreateClient(DownloadClient config)
-        {
-            if (config.Implementation.Equals("qBittorrent", StringComparison.OrdinalIgnoreCase))
-                return new QBittorrentClient(config.Host, config.Port, config.Username ?? "", config.Password ?? "", config.UrlBase, config.Category);
-            if (config.Implementation.Equals("Transmission", StringComparison.OrdinalIgnoreCase))
-                return new TransmissionClient(config.Host, config.Port, config.Username ?? "", config.Password ?? "", config.Category);
-            if (config.Implementation.Equals("SABnzbd", StringComparison.OrdinalIgnoreCase))
-                return new SabnzbdClient(config.Host, config.Port, config.ApiKey ?? "", config.UrlBase, config.Category);
-            if (config.Implementation.Equals("NZBGet", StringComparison.OrdinalIgnoreCase))
-                return new NzbgetClient(config.Host, config.Port, config.Username ?? "", config.Password ?? "", config.UrlBase);
-            if (config.Implementation.Equals("Deluge", StringComparison.OrdinalIgnoreCase))
-                return new DelugeClient(config.Host, config.Port, config.Password ?? "", config.UseSsl, config.Category, config.AllowSelfSignedCert);
-            return null;
         }
     }
 }

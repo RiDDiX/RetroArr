@@ -29,7 +29,8 @@ namespace RetroArr.Core.Download.History
         {
             using var context = await _contextFactory.CreateDbContextAsync();
 
-            if (!string.IsNullOrEmpty(downloadId))
+            // NZBGet counts its jobs 1, 2, 3 on every server, so a number alone names no download
+            if (!string.IsNullOrEmpty(downloadId) && !TrackedDownloads.TrackedDownloadService.IsNumericId(downloadId))
             {
                 var byId = await context.DownloadBlacklist
                     .AnyAsync(b => b.DownloadId == downloadId);

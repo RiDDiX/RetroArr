@@ -33,6 +33,8 @@ namespace RetroArr.Core.Test.Download
             public HashSet<int> History { get; } = new() { 3 };
             public string? ListGroupsJson { get; set; }
             public string? HistoryJson { get; set; }
+            // The method that is refused, with this status and body
+            public (string Method, int Status, string Body)? Refuse { get; set; }
             public List<string> Appended { get; } = new();
             public List<string> Calls { get; } = new();
             public List<string> RawBodies { get; } = new();
@@ -84,6 +86,11 @@ namespace RetroArr.Core.Test.Download
                         body = method == "append" && idAfterParams && args[^1].ValueKind != JsonValueKind.Array
                             ? "{\"version\":\"1.1\",\"error\":{\"name\":\"JSONRPCError\",\"code\":2,\"message\":\"Invalid parameter (Parameters)\"}}"
                             : Handle(method, args);
+                        if (Refuse is { } refuse && method == refuse.Method)
+                        {
+                            ctx.Response.StatusCode = refuse.Status;
+                            body = refuse.Body;
+                        }
                     }
 
                     var bytes = Encoding.UTF8.GetBytes(body);
@@ -348,6 +355,44 @@ namespace RetroArr.Core.Test.Download
             Assert.That(paths["kept"], Is.EqualTo("/downloads/completed/kept"));
         }
 
+        // A script that moves every job into one folder: NZBGet's completed folder or a category's
+        [TestCase("/downloads/completed")]
+        [TestCase("/downloads/completed/retroarr/")]
+        [TestCase("/downloads")]
+        public async Task History_FilesMovedIntoTheCompletedFolder_AreNotImportable(string finalDir)
+        {
+            using var nzbget = new FakeNzbget();
+            nzbget.HistoryJson = "[{\"NZBID\":1,\"NZBName\":\"moved\",\"FileSizeLo\":1,\"FileSizeHi\":0,\"Status\":\"SUCCESS/ALL\",\"Category\":\"retroarr\"," +
+                $"\"DestDir\":\"/downloads/completed/retroarr/moved\",\"FinalDir\":\"{finalDir}\"}}]";
+
+            var moved = (await Client(nzbget).GetDownloadsAsync()).Single(d => d.Name == "moved");
+
+            Assert.That(moved.DownloadPath, Is.Null);
+            Assert.That(moved.StatusMessages.Single(), Does.Contain($"'{finalDir}'"));
+        }
+
+        // An empty list would say that every download is gone
+        [TestCase("listgroups", 200, "{\"version\":\"1.1\",\"error\":{\"name\":\"JSONRPCError\",\"code\":1,\"message\":\"Invalid procedure\"}}", "Invalid procedure")]
+        [TestCase("history", 200, "{\"result\":null}", "NZBGet")]
+        [TestCase("listgroups", 401, "", "401")]
+        [TestCase("history", 503, "", "503")]
+        public void Downloads_WhenNzbgetRefuses_Throws(string method, int status, string body, string reason)
+        {
+            using var nzbget = new FakeNzbget { Refuse = (method, status, body) };
+            using var client = Client(nzbget);
+
+            Assert.That(async () => await client.GetDownloadsAsync(), Throws.Exception.With.Message.Contains(reason));
+        }
+
+        // The job is queued, only the check for a duplicate failed
+        [Test]
+        public async Task Add_WhenTheHistoryCannotBeRead_IsStillAdded()
+        {
+            using var nzbget = new FakeNzbget { Refuse = ("history", 503, "") };
+
+            Assert.That(await Client(nzbget).AddNzbAsync(nzbget.Url("/1/download?file=Some.Game"), "retroarr"), Is.True);
+        }
+
         [Test]
         public async Task TestConnection_ReportsTheServer()
         {
@@ -423,9 +468,10 @@ namespace RetroArr.Core.Test.Download
             var root = System.IO.Directory.CreateDirectory(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "retroarr_nzbget_" + Guid.NewGuid().ToString("N"))).FullName;
             try
             {
-                var dest = JsonSerializer.Serialize(root);
+                var dest = JsonSerializer.Serialize(System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, "RetroArr_download")).FullName);
+                var releaseDest = JsonSerializer.Serialize(System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, "Chrono Trigger (USA)")).FullName);
                 nzbget.HistoryJson = $"[{{\"NZBID\":7,\"NZBName\":\"RetroArr_download\",\"FileSizeLo\":1,\"FileSizeHi\":0,\"Status\":\"SUCCESS/ALL\",\"Category\":\"retroarr\",\"DestDir\":{dest}}}," +
-                                     $"{{\"NZBID\":8,\"NZBName\":\"Chrono Trigger (USA)\",\"FileSizeLo\":1,\"FileSizeHi\":0,\"Status\":\"SUCCESS/ALL\",\"Category\":\"retroarr\",\"DestDir\":{dest}}}]";
+                                     $"{{\"NZBID\":8,\"NZBName\":\"Chrono Trigger (USA)\",\"FileSizeLo\":1,\"FileSizeHi\":0,\"Status\":\"SUCCESS/ALL\",\"Category\":\"retroarr\",\"DestDir\":{releaseDest}}}]";
                 var tracker = new DownloadPlatformTracker(root);
                 tracker.Track("http://prowlarr:9696/3/download?apikey=x&link=abc&file=Chrono+Trigger+(USA)", "snes", 42);
                 var db = new DbContextOptionsBuilder<RetroArrDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;

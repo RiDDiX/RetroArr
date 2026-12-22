@@ -14,7 +14,6 @@ using RetroArr.Core.Logging;
 
 namespace RetroArr.Core.Download
 {
-    [SuppressMessage("Microsoft.Design", "CA1001:TypesThatOwnDisposableFieldsShouldBeDisposable")]
     [SuppressMessage("Microsoft.Design", "CA1031:DoNotCatchGeneralExceptionTypes")]
     [SuppressMessage("Microsoft.Reliability", "CA2007:DoNotDirectlyAwaitATask")]
     [SuppressMessage("Microsoft.Design", "CA1054:UriParametersShouldNotBeStrings")]
@@ -99,6 +98,8 @@ namespace RetroArr.Core.Download
 
             return response;
         }
+
+        public void Dispose() => _httpClient.Dispose();
 
         public async Task<bool> TestConnectionAsync()
         {
@@ -314,7 +315,7 @@ namespace RetroArr.Core.Download
             };
 
             var response = await SendRequestAsync("torrent-get", args);
-            if (!response.IsSuccessStatusCode) return new List<DownloadStatus>();
+            response.EnsureSuccessStatusCode();
 
             var json = await response.Content.ReadAsStringAsync();
             var statusList = new List<DownloadStatus>();
@@ -347,6 +348,10 @@ namespace RetroArr.Core.Download
                     }
                     statusList.Add(status);
                 }
+            }
+            else
+            {
+                throw new InvalidOperationException($"Transmission did not list its torrents: {json}");
             }
 
             return statusList;

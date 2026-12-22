@@ -173,22 +173,5 @@ namespace RetroArr.Core.Indexers
 
         private static string? Vendor(string folder) =>
             PlatformDefinitions.AllPlatforms.FirstOrDefault(p => p.FolderName == folder)?.Category;
-
-        public static List<(string Name, string Folder)> GetAllPlatforms()
-        {
-            return PlatformDefinitions.AllPlatforms
-                .Where(p => p.Enabled)
-                .Select(p => (p.Name, p.FolderName))
-                .OrderBy(p => p.Name)
-                .ToList();
-        }
-
-        public static string? GetPlatformFolder(string platformName)
-        {
-            var platform = PlatformDefinitions.AllPlatforms
-                .FirstOrDefault(p => p.Name.Equals(platformName, StringComparison.OrdinalIgnoreCase) ||
-                                     p.Slug.Equals(platformName, StringComparison.OrdinalIgnoreCase));
-            return platform?.FolderName;
-        }
     }
 }

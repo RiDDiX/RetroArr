@@ -142,7 +142,7 @@ namespace RetroArr.Core.Test.Download
             Assert.That(Directory.GetFiles(library, "*", SearchOption.AllDirectories).Select(Path.GetFileName), Does.Contain("game.zip"));
         }
 
-        private async Task<(PostDownloadProcessor Processor, string Library, string Source)> TorrentSetup(PostDownloadSettings settings, IFileMoverService? mover = null, string implementation = "Transmission", IArchiveService? archive = null)
+        private async Task<(PostDownloadProcessor Processor, string Library, string Source)> TorrentSetup(PostDownloadSettings settings, IFileMoverService? mover = null, string implementation = "Transmission", IArchiveService? archive = null, int platformId = 40)
         {
             var config = new ConfigurationService(_root);
             var library = Directory.CreateDirectory(Path.Combine(_root, "library", "Test Game")).FullName;
@@ -156,7 +156,7 @@ namespace RetroArr.Core.Test.Download
                 .Options;
             using (var ctx = new RetroArrDbContext(dbOptions))
             {
-                ctx.Games.Add(new Game { Id = 1, Title = "Test Game", PlatformId = 40, Path = library });
+                ctx.Games.Add(new Game { Id = 1, Title = "Test Game", PlatformId = platformId, Path = library });
                 await ctx.SaveChangesAsync();
             }
             var processor = new PostDownloadProcessor(config, mover ?? new FileMoverService(),
@@ -179,6 +179,81 @@ namespace RetroArr.Core.Test.Download
         {
             Id = "hash", ClientId = 1, Name = "Test Game", DownloadPath = source, GameId = 1, State = DownloadState.Completed
         };
+
+        // An arcade set is the zip itself, whether the game is on the romset platform or the grab was sent there.
+        // One grabbed for a console from an arcade game's page is unpacked as ever.
+        [TestCase("SABnzbd", 100, null, true)]
+        [TestCase("Transmission", 100, null, true)]
+        [TestCase("SABnzbd", 40, "neogeo", true)]
+        [TestCase("Transmission", 40, "neogeo", true)]
+        [TestCase("SABnzbd", 100, "unknown", true)]
+        [TestCase("SABnzbd", 100, "snes", false)]
+        public async Task Romset_StaysPacked(string implementation, int platformId, string? platformFolder, bool packed)
+        {
+            var (processor, _, source) = await TorrentSetup(new PostDownloadSettings { EnableAutoMove = true, EnableAutoExtract = true },
+                implementation: implementation, platformId: platformId);
+            Zip(Path.Combine(source, "mslug.zip"), ("201-p1.p1", "p"), ("201-c1.c1", "c"));
+            var download = Torrent(source);
+            download.PlatformFolder = platformFolder;
+
+            var result = await processor.ProcessCompletedDownloadAsync(download);
+
+            Assert.That(result.Success, Is.True, result.Reason);
+            Assert.That(Directory.GetFiles(Path.Combine(_root, "library"), "*", SearchOption.AllDirectories).Select(Path.GetFileName),
+                Is.EquivalentTo(packed ? new[] { "mslug.zip" } : new[] { "201-p1.p1", "201-c1.c1" }));
+        }
+
+        // The corrupt archive's content is missing, so nothing is imported or deleted. Once it is repaired the retry has both,
+        // the one that did extract the first time included.
+        [TestCase("SABnzbd")]
+        [TestCase("Transmission")]
+        public async Task CorruptArchive_FailsTheImport_AndTheRetryHasEverything(string implementation)
+        {
+            var (processor, library, source) = await TorrentSetup(new PostDownloadSettings { EnableAutoMove = true, EnableAutoExtract = true }, implementation: implementation);
+            Zip(Path.Combine(source, "disc1.zip"), ("disc1.iso", "one"));
+            var corrupt = Path.Combine(source, "disc2.zip");
+            File.WriteAllText(corrupt, "not a zip");
+
+            var failed = await processor.ProcessCompletedDownloadAsync(Torrent(source));
+
+            Assert.That(failed.Success, Is.False, "imported without the corrupt archive's content");
+            Assert.That(failed.Reason, Does.Contain("disc2.zip"));
+            Assert.That(Directory.GetFileSystemEntries(library), Is.Empty);
+            Assert.That(File.Exists(corrupt), Is.True, "the source was deleted");
+
+            File.Delete(corrupt);
+            Zip(corrupt, ("disc2.iso", "two"));
+            var retry = await processor.ProcessCompletedDownloadAsync(Torrent(source));
+
+            Assert.That(retry.Success, Is.True, retry.Reason);
+            Assert.That(Directory.GetFiles(library, "*", SearchOption.AllDirectories).Select(File.ReadAllText), Is.EquivalentTo(new[] { "one", "two" }));
+        }
+
+        // Another job unpacked into the folder while this one was imported, and a folder linked in from elsewhere
+        [Test]
+        [Platform(Exclude = "Win")]
+        public async Task UsenetCleanup_OnlyDeletesWhatWasImported()
+        {
+            var mover = new HookedMover();
+            var (processor, _, source) = await TorrentSetup(new PostDownloadSettings { EnableAutoMove = true }, mover, "SABnzbd");
+            var elsewhere = Directory.CreateDirectory(Path.Combine(_root, "elsewhere")).FullName;
+            File.WriteAllText(Path.Combine(elsewhere, "bonus.iso"), "bonus");
+            Directory.CreateSymbolicLink(Path.Combine(source, "linked"), elsewhere);
+            File.WriteAllText(Path.Combine(source, "game.iso"), "iso");
+            var other = Path.Combine(source, "Other.Job", "other.iso");
+            mover.OnImport = () =>
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+                File.WriteAllText(other, "other");
+            };
+
+            var result = await processor.ProcessCompletedDownloadAsync(Torrent(source));
+
+            Assert.That(result.Success, Is.True, result.Reason);
+            Assert.That(File.Exists(other), Is.True, "another job's file was deleted");
+            Assert.That(File.Exists(Path.Combine(elsewhere, "bonus.iso")), Is.True, "deleted through a link");
+            Assert.That(Directory.GetFileSystemEntries(source).Select(Path.GetFileName), Is.EqualTo(new[] { "Other.Job" }));
+        }
 
         [Test]
         public async Task ParentFileClash_IsSeen_WithRedundantSeparatorsInThePath()

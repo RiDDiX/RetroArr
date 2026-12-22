@@ -51,7 +51,7 @@ namespace RetroArr.Core.Search
                     var svc = scope.ServiceProvider.GetRequiredService<MonitoredGameSearchService>();
                     await svc.RunSweepAsync(stoppingToken).ConfigureAwait(false);
                 }
-                catch (TaskCanceledException) { break; }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                 catch (Exception ex)
                 {
                     _logger.Warn($"[Monitor] sweep tick failed: {ex.Message}");

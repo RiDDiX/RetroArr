@@ -27,6 +27,7 @@ namespace RetroArr.Core.Test.Download
             public bool IgnoreCategory { get; set; }
             public string LoginCookie { get; set; } = "SID=test; path=/";
             public string? InfoJson { get; set; }
+            public string AddAnswer { get; set; } = "Ok.";
             public List<string> AcceptEncodings { get; } = new();
             public (string Hash, string Category)[] Torrents { get; set; } =
             {
@@ -79,6 +80,10 @@ namespace RetroArr.Core.Test.Download
                     {
                         ctx.Response.AddHeader("Set-Cookie", LoginCookie);
                     }
+                    else if (path == "/api/v2/torrents/add")
+                    {
+                        body = AddAnswer;
+                    }
                     else if (path == "/api/v2/torrents/categories")
                     {
                         ctx.Response.StatusCode = CategoriesStatus;
@@ -111,6 +116,28 @@ namespace RetroArr.Core.Test.Download
             }
 
             public void Dispose() => _listener.Close();
+        }
+
+        // A refused torrent is answered with 200 as well. 5.2 answers a taken one with a JSON report.
+        [TestCase("Ok.", true)]
+        [TestCase("{\"success_count\":1}", true)]
+        [TestCase("", true)]
+        [TestCase("Fails.", false)]
+        public async Task Add_ReportsARefusedTorrent(string answer, bool added)
+        {
+            using var qb = new FakeQBittorrent { AddAnswer = answer };
+            using var client = new QBittorrentClient("127.0.0.1", qb.Port, "u", "p");
+
+            Assert.That(await client.AddTorrentAsync("magnet:?xt=urn:btih:abc", "retroarr"), Is.EqualTo(added));
+        }
+
+        [Test]
+        public void Downloads_WhenQBittorrentRefuses_Throws()
+        {
+            using var qb = new FakeQBittorrent { InfoJson = "Forbidden" };
+            using var client = new QBittorrentClient("127.0.0.1", qb.Port, "u", "p");
+
+            Assert.That(async () => await client.GetDownloadsAsync(), Throws.Exception);
         }
 
         private static string CategoryJson(params string[] names) =>

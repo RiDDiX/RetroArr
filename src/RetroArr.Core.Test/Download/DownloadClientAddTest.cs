@@ -248,6 +248,46 @@ namespace RetroArr.Core.Test.Download
             Assert.That(trackedDownloads.Find(1, "abc"), Is.Not.Null, "the entry was reconciled away");
         }
 
+        // A dead client beside a live one: the queue still lists the live one's downloads, the monitor still drops what
+        // the live one no longer has, and actions on the dead one say so
+        [Test]
+        public async Task OneDeadClient_LeavesTheOthersAlone()
+        {
+            const string hash = "0123456789abcdef0123456789abcdef01234567";
+            using var live = new OneTorrent(hash, "Halo 3 (USA)");
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            var deadPort = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            var config = new ConfigurationService(_root);
+            config.SaveDownloadClients(new List<DownloadClient>
+            {
+                new() { Id = 1, Name = "sab", Implementation = "SABnzbd", Host = "127.0.0.1", Port = deadPort, Enable = true },
+                new() { Id = 2, Name = "tr", Implementation = "Transmission", Host = "127.0.0.1", Port = live.Port, Enable = true },
+            });
+            config.SavePostDownloadSettings(new PostDownloadSettings { EnableAutoMove = false, MonitorIntervalSeconds = 60 });
+            var trackedDownloads = new TrackedDownloadService(Path.Combine(_root, "config"));
+            var tracker = new DownloadPlatformTracker(Path.Combine(_root, "config"));
+            trackedDownloads.TrackDownload(new DownloadStatus { Id = "nzo_1", Name = "Doom", State = DownloadState.Downloading }, 1, "sab", tracker);
+            trackedDownloads.TrackDownload(new DownloadStatus { Id = "gone", Name = "Hades", State = DownloadState.Downloading }, 2, "tr", tracker);
+            var games = new SqliteGameRepository(new DbFactory(new DbContextOptionsBuilder<RetroArrDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options));
+            var controller = new DownloadClientController(config, new ImportStatusService(), tracker, trackedDownloads, null!, null!, null!, games);
+
+            var queue = (List<DownloadStatus>)((OkObjectResult)(await controller.GetQueue()).Result!).Value!;
+            Assert.That(queue.Select(d => d.Id), Is.EqualTo(new[] { hash }));
+            Assert.That(((ObjectResult)await controller.DeleteDownload(1, "nzo_1")).Value?.ToString(), Does.Contain("Error deleting download"));
+            Assert.That(JsonSerializer.Serialize(((ObjectResult)await controller.ManualImport(1, "nzo_1")).Value), Does.Contain("Import failed"));
+            Assert.That(await controller.PauseDownload(1, "nzo_1"), Is.InstanceOf<BadRequestObjectResult>());
+
+            using var monitor = new DownloadMonitorService(config, trackedDownloads, null!, tracker, new ImportStatusService(), NullLogger<DownloadMonitorService>.Instance);
+            await monitor.StartAsync(default);
+            for (var i = 0; i < 50 && trackedDownloads.Find(2, "gone") != null; i++) await Task.Delay(100);
+            await monitor.StopAsync(default);
+
+            Assert.That(trackedDownloads.Find(2, "gone"), Is.Null, "the live client's entry was kept for the dead one");
+            Assert.That(trackedDownloads.Find(1, "nzo_1"), Is.Not.Null, "the dead client's entry was dropped");
+        }
+
         // Answers every Transmission call with the one torrent it holds
         private sealed class OneTorrent : IDisposable
         {
