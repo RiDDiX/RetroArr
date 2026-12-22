@@ -46,14 +46,31 @@ namespace RetroArr.Core.Games
         private System.Threading.CancellationTokenSource? _scanCts;
 
         public bool IsScanning => _isScanning;
+
+        // Why no scan may start although none runs, e.g. while the library is copied to another database
+        private volatile string? _scanHold;
+        public string? ScanHold => _scanHold;
+
+        // False while a scan or another hold is there
+        public bool TryHoldScans(string reason)
+        {
+            lock (_stateLock)
+            {
+                if (_isScanning || _scanHold != null) return false;
+                _scanHold = reason;
+                return true;
+            }
+        }
+
+        // For the one who holds: another reason, or null to let scans start again
+        public void SetScanHold(string? reason) => _scanHold = reason;
+
         public string? LastGameFound => _lastGameFound;
         public int GamesAddedCount => _gamesAddedCount;
         public string? CurrentScanDirectory => _currentScanDirectory;
         public string? CurrentScanFile => _currentScanFile;
         public int FilesScannedCount => _filesScannedCount;
 
-        public delegate void GameAddedHandler(Game game);
-        public event GameAddedHandler? OnGameAdded;
         public event Action? OnScanStarted;
 
         private static readonly HashSet<string> _noiseWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
@@ -676,7 +693,7 @@ namespace RetroArr.Core.Games
         private static bool IsPathError(Exception ex) =>
             ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException;
 
-        private static string RootOf(string? path, IReadOnlyList<string> roots)
+        internal static string RootOf(string? path, IReadOnlyList<string> roots)
         {
             try
             {
@@ -888,6 +905,8 @@ namespace RetroArr.Core.Games
         // Library roots for content checks, read once per scan.
         private List<string>? _roots;
         private List<string> Roots => _roots ?? LibraryRoots(_configService.LoadMediaSettings());
+        private List<string>? _walkStops;
+        private List<string> WalkStops => _walkStops ?? WalkStopsOf(_configService.LoadMediaSettings());
         // The whole library checked once per scan, by game id
         private Dictionary<int, GameContent>? _libraryContent;
 
@@ -955,9 +974,9 @@ namespace RetroArr.Core.Games
             // Taken before anything is awaited, so a second request finds the scan running and leaves its mode alone
             lock (_stateLock)
             {
-                if (_isScanning)
+                if (_isScanning || _scanHold != null)
                 {
-                    _nlog.Warn("Scan skipped: Another scan is already in progress.");
+                    _nlog.Warn($"Scan skipped: {_scanHold ?? "Another scan is already in progress."}");
                     return 0;
                 }
                 _isScanning = true;
@@ -998,7 +1017,7 @@ namespace RetroArr.Core.Games
             var cts = new System.Threading.CancellationTokenSource();
             lock (_stateLock)
             {
-                if (_isScanning)
+                if (_isScanning || _scanHold != null)
                 {
                     cts.Dispose();
                     return null;
@@ -1039,7 +1058,7 @@ namespace RetroArr.Core.Games
             var cts = new System.Threading.CancellationTokenSource();
             lock (_stateLock)
             {
-                if (_isScanning)
+                if (_isScanning || _scanHold != null)
                 {
                     cts.Dispose();
                     return null;
@@ -1102,6 +1121,7 @@ namespace RetroArr.Core.Games
 
             OnScanStarted?.Invoke();
             _roots = LibraryRoots(settings);
+            _walkStops = WalkStopsOf(settings);
             _libraryContent = null;
             _gamesAddedCount = 0;
             _lastGameFound = null;
@@ -1255,6 +1275,7 @@ namespace RetroArr.Core.Games
             finally
             {
                 _roots = null;
+                _walkStops = null;
                 _libraryContent = null;
                 _currentScanDirectory = null;
                 _currentScanFile = null;
@@ -1447,7 +1468,7 @@ namespace RetroArr.Core.Games
                 if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Linux) && 
                     winner.File != null && string.IsNullOrEmpty(winner.File.Extension))
                 {
-                    if (!IsBinaryExecutable(winner.File.FullName))
+                    if (!IsExecutableBinary(winner.File.FullName))
                     {
                         Log($"[Scanner] Skipping non-binary Linux candidate: {winner.File.Name}");
                         return (null, false);
@@ -1472,27 +1493,6 @@ namespace RetroArr.Core.Games
         }
 
         private static string RegionKey(string? r) => string.IsNullOrWhiteSpace(r) ? string.Empty : r.Trim().ToLowerInvariant();
-
-        private bool IsBinaryExecutable(string filePath)
-        {
-            try
-            {
-                using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read))
-                {
-                    if (fs.Length < 4) return false;
-                    var buffer = new byte[4];
-                    fs.Read(buffer, 0, 4);
-
-                    // 1. ELF Header: 0x7F 'E' 'L' 'F'
-                    if (buffer[0] == 0x7F && buffer[1] == 0x45 && buffer[2] == 0x4C && buffer[3] == 0x46) return true;
-
-                    // 2. Shebang: #!
-                    if (buffer[0] == 0x23 && buffer[1] == 0x21) return true;
-                }
-            }
-            catch { }
-            return false;
-        }
 
         private List<FileInfo> GetFilesSafe(DirectoryInfo root, int currentDepth, int maxDepth)
         {
@@ -2085,8 +2085,8 @@ namespace RetroArr.Core.Games
                         // Another region or a disc in the folder of a game of its title is part of that game; its files are
                         // synced with it. Anything else there may still be a game of its own.
                         gamesByPath ??= GamesByPath(existingGames);
-                        stops ??= WalkStops();
-                        if (FolderOwner(candidate.Path, gamesByPath, stops) is { } owner && owner.Title.Equals(candidate.Title, StringComparison.OrdinalIgnoreCase))
+                        stops ??= WalkStops;
+                        if (FolderOwner(candidate.Path, dir => gamesByPath[dir].FirstOrDefault(), stops) is { } owner && owner.Title.Equals(candidate.Title, StringComparison.OrdinalIgnoreCase))
                         {
                             Log($"[Scanner] Skipping '{candidate.Path}': it lies in the folder of '{owner.Title}' in the library");
                             continue;
@@ -2323,7 +2323,7 @@ namespace RetroArr.Core.Games
 
         // The game in whose folder the file or folder lies, below the stops. A platform folder or a container holds
         // many games and belongs to none of them.
-        private static Game? FolderOwner(string? path, ILookup<string, Game> gamesByPath, List<string> stops)
+        private static Game? FolderOwner(string? path, Func<string, Game?> gameAt, List<string> stops)
         {
             if (string.IsNullOrEmpty(path)) return null;
             try
@@ -2333,7 +2333,7 @@ namespace RetroArr.Core.Games
                     if (stops.Any(r => IsUnder(r, dir))) return null;
                     var name = Path.GetFileName(dir);
                     if (_containerNames.Contains(name) || PlatformDefinitions.AllPlatforms.Any(p => p.MatchesFolderName(name))) continue;
-                    if (gamesByPath[dir].FirstOrDefault() is { } owner) return owner;
+                    if (gameAt(dir) is { } owner) return owner;
                 }
             }
             catch (Exception ex) when (IsPathError(ex)) { }
@@ -2341,10 +2341,10 @@ namespace RetroArr.Core.Games
         }
 
         // Nothing at or above a library root or the Wine prefix owns what lies in them
-        private List<string> WalkStops()
+        private static List<string> WalkStopsOf(MediaSettings settings)
         {
-            var stops = Roots.ToList();
-            var wine = _configService.LoadMediaSettings().WinePrefixPath;
+            var stops = LibraryRoots(settings);
+            var wine = settings.WinePrefixPath;
             try
             {
                 if (Path.IsPathRooted(wine)) stops.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(wine)));
@@ -2366,18 +2366,21 @@ namespace RetroArr.Core.Games
                 // Path is authoritative: the file lives where it lives, so the
                 // folder dictates the platform. If a rival row already owns
                 // this title on the target platform, the current row is a
-                // stale duplicate - drop it and let the rival keep the slot.
+                // stale duplicate - merge it into the rival, which keeps the slot.
                 if (!string.IsNullOrEmpty(platformKey) && platformKey != "default")
                 {
                     var correctPlatform = PlatformDefinitions.AllPlatforms.FirstOrDefault(p => p.MatchesFolderName(platformKey));
                     if (correctPlatform != null && existingByPath.PlatformId != correctPlatform.Id)
                     {
+                        // the region the backfill below gives the row when it has none
+                        var ownRegion = string.IsNullOrEmpty(existingByPath.Region) ? region : existingByPath.Region;
                         var rival = existingGames.FirstOrDefault(g =>
                             g.Id != existingByPath.Id &&
                             g.Title.Equals(existingByPath.Title, StringComparison.OrdinalIgnoreCase) &&
                             g.PlatformId == correctPlatform.Id &&
-                            // the region the backfill below gives the row when it has none
-                            SameRegion(g.Region, string.IsNullOrEmpty(existingByPath.Region) ? region : existingByPath.Region));
+                            SameRegion(g.Region, ownRegion))
+                            ?? existingGames.FirstOrDefault(g =>
+                                g.Id != existingByPath.Id && g.IgdbId != null && g.IgdbId == existingByPath.IgdbId && g.PlatformId == correctPlatform.Id);
 
                         if (rival == null)
                         {
@@ -2385,17 +2388,12 @@ namespace RetroArr.Core.Games
                             existingByPath.PlatformId = correctPlatform.Id;
                             correctedPlatformId = correctPlatform.Id;
                         }
-                        else
+                        else if (!OtherRegion(rival, ownRegion)) // else the other region has the IGDB id there, one per platform
                         {
-                            Log($"[Scanner] Dropping miscategorized '{existingByPath.Title}' (id={existingByPath.Id}, platform={existingByPath.PlatformId}) - rival id={rival.Id} already owns title on platform {correctPlatform.Id}");
-                            try
-                            {
-                                await _gameRepository.DeleteAsync(existingByPath.Id);
-                                existingGames.Remove(existingByPath);
-                                if (_gamePaths.TryGetValue(existingGames, out var paths)) paths.Remove(existingByPath);
-                            }
-                            catch (Exception ex) { Log($"[Scanner] Dupe drop failed id={existingByPath.Id}: {ex.Message}", LogLevel.Warning); }
-                            return false; // nothing more to do with the deleted row
+                            Log($"[Scanner] Merging miscategorized '{existingByPath.Title}' (id={existingByPath.Id}, platform={existingByPath.PlatformId}) into id={rival.Id}, which platform {correctPlatform.Id} already has");
+                            try { await MergeIntoRivalAsync(existingByPath, rival, existingGames, listings); }
+                            catch (Exception ex) { Log($"[Scanner] Merge failed id={existingByPath.Id}: {ex.Message}", LogLevel.Warning); }
+                            return false; // nothing more to do with the merged row
                         }
                     }
                 }
@@ -2817,10 +2815,29 @@ namespace RetroArr.Core.Games
         {
             var saved = await _gameRepository.UpdateFieldsAsync(game.Id, change);
             if (saved == null) return false;
+            TakeSaved(game, existingGames, saved);
+            return true;
+        }
+
+        private void TakeSaved(Game game, List<Game> existingGames, Game saved)
+        {
             foreach (var property in typeof(Game).GetProperties().Where(p => p.CanWrite))
                 property.SetValue(game, property.GetValue(saved));
             if (_gamePaths.TryGetValue(existingGames, out var paths)) paths.Moved(game);
-            return true;
+        }
+
+        // The rival takes over what hangs off the row, and its path when its own content is gone; the scan's list follows
+        private async Task MergeIntoRivalAsync(Game game, Game rival, List<Game> existingGames, Dictionary<string, ILookup<string, string>>? listings)
+        {
+            // As stored now: an import may have moved it since the scan read the library
+            if (_mergeService == null || await _gameRepository.GetByIdAsync(game.Id) is not { } stored) return;
+            var saved = await _mergeService.MergeIntoAsync(_gameRepository, stored, rival.Id);
+            if (saved == null) return;
+
+            existingGames.Remove(game);
+            if (_gamePaths.TryGetValue(existingGames, out var paths)) paths.Remove(game);
+            TakeSaved(rival, existingGames, saved);
+            if (SamePath(rival.Path, stored.Path)) await SyncGameFilesFromDisk(rival.Id, rival.Path, listings);
         }
 
         // The file matched a game in the library by its metadata id
@@ -2840,7 +2857,7 @@ namespace RetroArr.Core.Games
             var narrows = SamePath(game.ExecutablePath, executablePath) && Within(executablePath, game.Path);
             if (!string.IsNullOrEmpty(game.Path) && !narrows && !Lost(game, existingGames))
                 return false;
-            if (FolderOwner(localPath, GamesByPath(existingGames), WalkStops()) is { } owner && owner.Id != game.Id)
+            if (FolderOwner(localPath, _gamePaths.GetValue(existingGames, games => new GamePaths(games)).At, WalkStops) is { } owner && owner.Id != game.Id)
                 return false;
             game.Path = localPath;
             game.ExecutablePath = executablePath;
@@ -3012,7 +3029,6 @@ namespace RetroArr.Core.Games
                 Log($"Added new game: {newGame.Title} (Exe: {executablePath ?? "None"}, Ext: {isExternal})");
                 _lastGameFound = newGame.Title;
                 _gamesAddedCount++;
-                OnGameAdded?.Invoke(newGame);
                 await SyncGameFilesFromDisk(newGame.Id, localPath, listings);
                 return true;
             }
@@ -3816,14 +3832,18 @@ namespace RetroArr.Core.Games
             {
                 Game? bestMatch = null;
                 double bestScore = 0;
+                // "Doom Eternal Ancient Gods" names Doom and Doom Eternal: the title closest in length is meant
+                int bestApart = 0;
 
                 foreach (var game in platformGames)
                 {
-                    var score = TitleCleanerService.ComputeSimilarity(info.CleanParentTitle, game.Title);
-                    if (score > bestScore)
+                    var score = ParentTitleScore(info.CleanParentTitle, game.Title);
+                    var apart = Math.Abs(info.CleanParentTitle.Length - game.Title.Length);
+                    if (score > bestScore || (score == bestScore && apart < bestApart))
                     {
                         bestScore = score;
                         bestMatch = game;
+                        bestApart = apart;
                     }
                 }
 
@@ -3834,6 +3854,16 @@ namespace RetroArr.Core.Games
             }
 
             return null;
+        }
+
+        // A title within the other counts as one only as whole words: "Doom" is not in "Doomsday Hunters"
+        private static double ParentTitleScore(string name, string title)
+        {
+            var (part, whole) = name.Length < title.Length ? (name, title) : (title, name);
+            return whole.Contains(part, StringComparison.OrdinalIgnoreCase)
+                && !Regex.IsMatch(whole, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(part)}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+                ? (double)part.Length / whole.Length
+                : TitleCleanerService.ComputeSimilarity(name, title);
         }
 
         private async Task CleanupAndResyncPlatformAsync(string platformFolderPath, string platformKey, List<Game> existingGames, System.Threading.CancellationToken ct)
@@ -3974,12 +4004,13 @@ namespace RetroArr.Core.Games
                 if (!live.TryGetValue(key, out var set)) { set = new HashSet<int>(); live[key] = set; }
                 set.Add(g.Id);
             }
-            var dropped = new HashSet<int>();
+            var igdbIds = all.Where(g => g.IgdbId != null).Select(g => (g.IgdbId!.Value, g.PlatformId)).ToHashSet();
+            // Rows whose title or IGDB id the right platform has (unique indexes): the merge below takes them as rows of it
+            var waiting = new Dictionary<int, int>();
 
             foreach (var g in all)
             {
                 ct.ThrowIfCancellationRequested();
-                if (dropped.Contains(g.Id)) continue;
                 if (string.IsNullOrEmpty(g.Path)) continue;
 
                 // The path is looked at only when it names another platform
@@ -3993,8 +4024,9 @@ namespace RetroArr.Core.Games
 
                 var titleKey = g.Title?.ToLowerInvariant() ?? string.Empty;
                 var regionKey = RegionKey(g.Region);
-                var hasLiveCollision = live.TryGetValue((titleKey, pathPlatform.Id, regionKey), out var set)
-                    && set.Any(id => id != g.Id);
+                var hasLiveCollision = (live.TryGetValue((titleKey, pathPlatform.Id, regionKey), out var set)
+                    && set.Any(id => id != g.Id))
+                    || (g.IgdbId != null && igdbIds.Contains((g.IgdbId.Value, pathPlatform.Id)));
 
                 if (!hasLiveCollision)
                 {
@@ -4008,21 +4040,19 @@ namespace RetroArr.Core.Games
                             if (!live.TryGetValue((titleKey, pathPlatform.Id, regionKey), out var newSet))
                             { newSet = new HashSet<int>(); live[(titleKey, pathPlatform.Id, regionKey)] = newSet; }
                             newSet.Add(g.Id);
+                            if (g.IgdbId != null)
+                            {
+                                igdbIds.Remove((g.IgdbId.Value, g.PlatformId));
+                                igdbIds.Add((g.IgdbId.Value, pathPlatform.Id));
+                            }
                         }
                     }
                     catch (Exception ex) { Log($"[Heal] Update failed id={g.Id}: {ex.Message}", LogLevel.Warning); }
                 }
                 else
                 {
-                    Log($"[Heal] Dropping duplicate '{g.Title}' (id={g.Id}, platform={g.PlatformId}) - correct entry on platform {pathPlatform.Id} already exists");
-                    try
-                    {
-                        await _gameRepository.DeleteAsync(g.Id);
-                        dupesDropped++;
-                        dropped.Add(g.Id);
-                        if (live.TryGetValue((titleKey, g.PlatformId, regionKey), out var oldSet)) oldSet.Remove(g.Id);
-                    }
-                    catch (Exception ex) { Log($"[Heal] Delete failed id={g.Id}: {ex.Message}", LogLevel.Warning); }
+                    Log($"[Heal] '{g.Title}' (id={g.Id}, platform={g.PlatformId}) belongs on platform {pathPlatform.Id}, which has an entry of its title or IGDB id");
+                    waiting[g.Id] = pathPlatform.Id;
                 }
             }
 
@@ -4035,7 +4065,7 @@ namespace RetroArr.Core.Games
             {
                 try
                 {
-                    var mergeResult = await _mergeService.MergeAsync(ct);
+                    var mergeResult = await _mergeService.MergeAsync(waiting, ct);
                     mergedDuplicates = mergeResult.RowsMerged;
                     if (mergeResult.RowsMerged > 0)
                         Log($"[Heal] Merged {mergeResult.RowsMerged} duplicate game row(s) across {mergeResult.ClustersFound} cluster(s).");

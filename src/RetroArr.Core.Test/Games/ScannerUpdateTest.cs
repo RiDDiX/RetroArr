@@ -103,11 +103,12 @@ namespace RetroArr.Core.Test.Games
             if (Directory.Exists(_root)) Directory.Delete(_root, true);
         }
 
-        private MediaScannerService Scanner(IGameMetadataServiceFactory metadata, IGameRepository? repo = null, string? winePrefix = null, DiscoveredGameRepository? discoveries = null)
+        private MediaScannerService Scanner(IGameMetadataServiceFactory metadata, IGameRepository? repo = null, string? winePrefix = null, DiscoveredGameRepository? discoveries = null, bool merges = false)
         {
             var config = new ConfigurationService(_root);
             config.SaveMediaSettings(new MediaSettings { FolderPath = _lib, DestinationPath = _lib, WinePrefixPath = winePrefix ?? string.Empty });
-            return new MediaScannerService(config, metadata, repo ?? new SqliteGameRepository(new DbFactory(_db)), new TitleCleanerService(), discoveryRepo: discoveries);
+            return new MediaScannerService(config, metadata, repo ?? new SqliteGameRepository(new DbFactory(_db)), new TitleCleanerService(),
+                mergeService: merges ? new DuplicateGameMergeService(new DbFactory(_db), config) : null, discoveryRepo: discoveries);
         }
 
         private string Folder(params string[] parts) => Directory.CreateDirectory(Path.Combine(new[] { _lib }.Concat(parts).ToArray())).FullName;
@@ -526,6 +527,104 @@ namespace RetroArr.Core.Test.Games
 
             Assert.That(Row(1).PlatformId, Is.EqualTo(Gba));
             Assert.That(Row(1).Monitored, Is.False);
+        }
+
+        // What the user added to a game by hand, which goes with the row
+        private async Task TagAndReview(int id)
+        {
+            using var ctx = new RetroArrDbContext(_db);
+            ctx.Tags.Add(new Tag { Id = 1, Name = "played" });
+            ctx.GameTags.Add(new GameTag { TagId = 1, GameId = id });
+            ctx.GameReviews.Add(new GameReview { GameId = id, Notes = "great" });
+            await ctx.SaveChangesAsync();
+        }
+
+        private int[] TaggedAndReviewed()
+        {
+            using var ctx = new RetroArrDbContext(_db);
+            return ctx.GameTags.Select(t => t.GameId).Concat(ctx.GameReviews.Select(r => r.GameId)).ToArray();
+        }
+
+        // A row on the wrong platform whose title or IGDB id the right platform has is merged with that row
+        [TestCase("Advance Wars", 7, null)]
+        [TestCase("Advance Wars (Rev 1)", 7, 7)]
+        public async Task PlatformHeal_AGameThePlatformHas_IsMergedWithIt(string title, int igdbId, int? wrongIgdbId)
+        {
+            var rom = Put(Folder("gba"), "Advance Wars.gba");
+            await Seed(
+                new Game { Id = 1, Title = title, PlatformId = Ps3, Path = rom, IgdbId = wrongIgdbId, Status = GameStatus.Downloaded },
+                new Game { Id = 2, Title = "Advance Wars", PlatformId = Gba, IgdbId = igdbId, Path = Path.Combine(_lib, "gba", "gone.gba"), Status = GameStatus.Downloaded });
+            await TagAndReview(1);
+
+            await Scanner(new FakeIgdb(), merges: true).HealWrongPlatformsAsync();
+
+            var row = Rows().Single();
+            Assert.That((row.PlatformId, row.IgdbId, row.Path), Is.EqualTo((Gba, igdbId, rom)));
+            Assert.That(TaggedAndReviewed(), Is.EqualTo(new[] { row.Id, row.Id }));
+        }
+
+        // The other region holds the IGDB id there: neither merged nor tried on every scan
+        [Test]
+        public async Task PlatformHeal_AnotherRegionHasTheIgdbId_IsLeft()
+        {
+            await Seed(
+                new Game { Id = 1, Title = "Advance Wars", Region = "Europe", PlatformId = Ps3, IgdbId = 7, Path = Put(Folder("gba"), "Advance Wars (Europe).gba") },
+                new Game { Id = 2, Title = "Advance Wars", Region = "USA", PlatformId = Gba, IgdbId = 7, Path = Put(Folder("gba"), "Advance Wars (USA).gba") });
+            var writes = 0;
+            var repo = DispatchProxy.Create<IGameRepository, MissingContentTest.HookedRepository>();
+            var hook = (MissingContentTest.HookedRepository)(object)repo;
+            hook.Inner = new SqliteGameRepository(new DbFactory(_db));
+            hook.Before = (method, _) => { if (method.Name == nameof(IGameRepository.UpdateFieldsAsync)) writes++; };
+
+            await Scanner(new FakeIgdb(), repo, merges: true).HealWrongPlatformsAsync();
+
+            Assert.That(Rows().OrderBy(g => g.Id).Select(g => g.PlatformId), Is.EqualTo(new[] { Ps3, Gba }));
+            Assert.That(writes, Is.Zero);
+        }
+
+        // The scan finds the file of a row on the wrong platform while the right one has the game: it takes over what
+        // hangs off the row, and the file when its own is gone. The scan's list follows.
+        [TestCase("Advance Wars", null, false)]
+        [TestCase("Advance Wars", null, true)]
+        [TestCase("Advance Wars (Rev 1)", 7, false)]
+        public async Task FileOfAMiscategorizedRow_IsMergedIntoTheGameOnThePlatform(string title, int? igdbId, bool ownFile)
+        {
+            var rom = Put(Folder("gba"), "Advance Wars.gba");
+            var own = Path.Combine(_lib, "gba", "Advance Wars (USA).gba");
+            if (ownFile) Put(Folder("gba"), "Advance Wars (USA).gba");
+            await Seed(
+                new Game { Id = 1, Title = title, PlatformId = Ps3, IgdbId = igdbId, Path = rom, Status = GameStatus.Downloaded },
+                new Game { Id = 2, Title = "Advance Wars", PlatformId = Gba, IgdbId = 7, Path = own, Status = GameStatus.Downloaded });
+            await TagAndReview(1);
+            var library = await new SqliteGameRepository(new DbFactory(_db)).GetAllLightAsync();
+
+            await Scanner(new FakeIgdb(), merges: true)
+                .ImportDiscoveredAsync(new DiscoveredGame { Title = "Advance Wars", Path = rom, ExecutablePath = rom, PlatformKey = "gba" }, existingGames: library);
+
+            var row = Rows().Single();
+            Assert.That((row.Id, row.PlatformId, row.Path), Is.EqualTo((2, Gba, ownFile ? own : rom)));
+            Assert.That(TaggedAndReviewed(), Is.EqualTo(new[] { 2, 2 }));
+            Assert.That(library.Select(g => (g.Id, g.Path)), Is.EqualTo(new[] { (2, row.Path) }));
+        }
+
+        // An update or DLC goes to the game whose whole title it names, the longest of them
+        [TestCase("Doom Eternal Update.nsp", 2)]
+        [TestCase("Doom Eternal Ancient Gods DLC.nsp", 2)]
+        [TestCase("Doom Ancient Gods DLC.nsp", 1)]
+        [TestCase("Doomsday Hunters Update.nsp", 0)]
+        public async Task SupplementaryFile_GoesToTheLongestTitleItNames(string file, int gameId)
+        {
+            var folder = Folder("switch");
+            await Seed(
+                new Game { Id = 1, Title = "Doom", PlatformId = Switch, Path = Put(folder, "Doom.nsp"), Status = GameStatus.Downloaded },
+                new Game { Id = 2, Title = "Doom Eternal", PlatformId = Switch, Path = Put(folder, "Doom Eternal.nsp"), Status = GameStatus.Downloaded });
+            var linked = Put(Folder("switch", "Updates+DLCs"), file);
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            using var ctx = new RetroArrDbContext(_db);
+            Assert.That(ctx.GameFiles.AsEnumerable().Where(f => f.RelativePath.EndsWith(Path.GetFileName(linked))).Select(f => f.GameId),
+                Is.EqualTo(gameId == 0 ? Array.Empty<int>() : new[] { gameId }));
         }
 
         // Another region of a title already on the right platform is no duplicate: both rows stay, the wrong one is healed

@@ -35,6 +35,7 @@ namespace RetroArr.Core.Games
                     Path = g.Path,
                     PlatformId = g.PlatformId,
                     Region = g.Region,
+                    IgdbId = g.IgdbId,
                     MissingSince = g.MissingSince,
                     ProblemResolvedAt = g.ProblemResolvedAt,
                     NoMetadata = g.IgdbId == null && (g.Overview == null || g.Overview.Length == 0)

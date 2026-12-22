@@ -82,6 +82,7 @@ namespace RetroArr.Core.Games
             var libraryRoot = ResolveLibraryRoot(settings);
             if (string.IsNullOrEmpty(libraryRoot) || !Directory.Exists(libraryRoot))
                 return new();
+            var roots = LibraryPaths.Roots(settings);
 
             var allGames = await _gameRepository.GetAllLightAsync();
             var byTitle = allGames.ToLookup(g => g.Title, StringComparer.OrdinalIgnoreCase);
@@ -92,7 +93,7 @@ namespace RetroArr.Core.Games
             {
                 if (string.IsNullOrEmpty(game.Path)) continue;
 
-                var folderName = ExtractPlatformFolder(game.Path, libraryRoot);
+                var folderName = ExtractPlatformFolder(game.Path, MediaScannerService.RootOf(game.Path, roots));
                 if (string.IsNullOrEmpty(folderName)) continue;
 
                 var detectedPlatform = allPlatforms.FirstOrDefault(p => p.MatchesFolderName(folderName));
@@ -113,7 +114,7 @@ namespace RetroArr.Core.Games
                         // Decided again on the row as stored now; nothing else of it is written
                         await _gameRepository.UpdateFieldsAsync(game.Id, g =>
                         {
-                            var folder = string.IsNullOrEmpty(g.Path) ? null : ExtractPlatformFolder(g.Path, libraryRoot);
+                            var folder = string.IsNullOrEmpty(g.Path) ? null : ExtractPlatformFolder(g.Path, MediaScannerService.RootOf(g.Path, roots));
                             if (g.PlatformId == detectedPlatform.Id || string.IsNullOrEmpty(folder) || !detectedPlatform.MatchesFolderName(folder)) return;
                             oldId = g.PlatformId;
                             g.PlatformId = detectedPlatform.Id;
@@ -148,6 +149,7 @@ namespace RetroArr.Core.Games
             {
                 return new List<StructureIssue>();
             }
+            var roots = LibraryPaths.Roots(settings);
 
             var allGames = await _gameRepository.GetAllLightAsync();
             var library = allGames;
@@ -195,11 +197,16 @@ namespace RetroArr.Core.Games
 
                 if (string.IsNullOrEmpty(game.Path)) continue;
 
+                // Sorted within the root it lies in; a game outside every root stays where it is
+                var gameRoot = MediaScannerService.RootOf(game.Path, roots);
+                if (gameRoot.Length == 0) continue;
+                expectedPath = ComputeExpectedGamePath(settings, gameRoot, platform, game, byTitle);
+
                 var currentPath = NormalizePath(game.Path);
                 bool isFileMode = File.Exists(game.Path);
 
                 var expectedPlatformFolder = platform.GetEffectiveFolderName(settings.FolderNamingMode);
-                var platformDir = NormalizePath(Path.Combine(libraryRoot, expectedPlatformFolder));
+                var platformDir = NormalizePath(Path.Combine(gameRoot, expectedPlatformFolder));
 
                 // Guard: if game.Path IS the platform directory itself, it's bad data
                 if (currentPath.Equals(platformDir, PathComparison))
@@ -228,7 +235,7 @@ namespace RetroArr.Core.Games
                 if (isFileMode)
                 {
                     var originalFileName = Path.GetFileName(game.Path);
-                    effectiveExpected = Path.Combine(libraryRoot, expectedPlatformFolder, originalFileName);
+                    effectiveExpected = Path.Combine(gameRoot, expectedPlatformFolder, originalFileName);
                 }
                 else
                 {
@@ -246,7 +253,7 @@ namespace RetroArr.Core.Games
                         {
                             expectedTitle = expectedTitle.Substring(0, expectedTitle.Length - platformSuffix.Length);
                         }
-                        effectiveExpected = Path.Combine(libraryRoot, expectedPlatformFolder, expectedTitle + containerExt);
+                        effectiveExpected = Path.Combine(gameRoot, expectedPlatformFolder, expectedTitle + containerExt);
                     }
                     else
                     {
@@ -254,13 +261,18 @@ namespace RetroArr.Core.Games
                     }
                 }
 
+                // Without a destination pattern the expected folder is the destination itself, which is another root
+                if (!WithinOneRoot(game.Path, effectiveExpected, roots)) continue;
+                // Without {Title} in the pattern it is a folder of many games, no game folder can be renamed to it
+                if (!isFileMode && (MediaScannerService.SamePath(effectiveExpected, gameRoot) || MediaScannerService.SamePath(effectiveExpected, platformDir))) continue;
+
                 var normalizedExpected = NormalizePath(effectiveExpected);
 
                 // D5: DB path mismatch - game exists on disk but path differs from expected
                 if (!currentPath.Equals(normalizedExpected, PathComparison))
                 {
                     // Determine sub-type: wrong platform folder (D1/D8) vs wrong game name (D2)
-                    var currentPlatformFolder = ExtractPlatformFolder(currentPath, libraryRoot);
+                    var currentPlatformFolder = ExtractPlatformFolder(currentPath, gameRoot);
 
                     if (!string.IsNullOrEmpty(currentPlatformFolder) &&
                         !currentPlatformFolder.Equals(expectedPlatformFolder, StringComparison.OrdinalIgnoreCase))
@@ -363,7 +375,7 @@ namespace RetroArr.Core.Games
                                 Description = $"Game folder '{currentGameFolder}' doesn't match expected name '{expectedGameFolder}'.",
                                 CurrentPath = game.Path,
                                 ExpectedPath = effectiveExpected,
-                                CurrentFolder = ExtractPlatformFolder(currentPath, libraryRoot),
+                                CurrentFolder = ExtractPlatformFolder(currentPath, gameRoot),
                                 ProposedAction = OperationType.RenameGameFolder
                             });
                         }
@@ -382,22 +394,17 @@ namespace RetroArr.Core.Games
                 // "snes" is Super Nintendo's folder and Super Famicom's RetroBat one: read once
                 var looked = new HashSet<string>(PathComparer);
 
+                foreach (var root in roots)
                 foreach (var platformDef in allPlatforms)
                 {
                     var effectiveFolder = platformDef.GetEffectiveFolderName(settings.FolderNamingMode);
-                    var platformDir = Path.Combine(libraryRoot, effectiveFolder);
-                    if (!Directory.Exists(platformDir)) continue;
+                    if (!Directory.Exists(Path.Combine(root, effectiveFolder))) continue;
 
-                    CheckOrphansInDir(platformDir, platformDef, places, mainsIn, looked, issues, request);
-
-                    foreach (var altName in GetAllFolderNames(platformDef))
+                    foreach (var name in GetAllFolderNames(platformDef).Prepend(effectiveFolder))
                     {
-                        if (altName.Equals(effectiveFolder, StringComparison.OrdinalIgnoreCase)) continue;
-                        var altDir = Path.Combine(libraryRoot, altName);
-                        if (Directory.Exists(altDir))
-                        {
-                            CheckOrphansInDir(altDir, platformDef, places, mainsIn, looked, issues, request);
-                        }
+                        var platformDir = Path.Combine(root, name);
+                        if (Directory.Exists(platformDir))
+                            CheckOrphansInDir(platformDir, platformDef, places, mainsIn, looked, issues, request);
                     }
                 }
             }
@@ -591,7 +598,7 @@ namespace RetroArr.Core.Games
                 var persisted = Stopwatch.StartNew();
 
                 var bulkSettings = _configService.LoadMediaSettings();
-                var bulkLibraryRoot = ResolveLibraryRoot(bulkSettings);
+                var bulkRoots = LibraryPaths.Roots(bulkSettings);
 
                 foreach (var op in plan.Operations)
                 {
@@ -609,7 +616,7 @@ namespace RetroArr.Core.Games
 
                     try
                     {
-                        await ExecuteOperation(op, bulkLibraryRoot);
+                        await ExecuteOperation(op, bulkRoots);
                     }
                     catch (Exception ex)
                     {
@@ -675,7 +682,7 @@ namespace RetroArr.Core.Games
 
         // ── PRIVATE: Execution ──────────────────────────────────────────
 
-        private async Task ExecuteOperation(StructureOperation op, string? cachedLibraryRoot = null)
+        private async Task ExecuteOperation(StructureOperation op, List<string> roots)
         {
             // Refused by the preview
             if (op.Status == OperationStatus.Failed) return;
@@ -685,23 +692,17 @@ namespace RetroArr.Core.Games
                 || op.Type == OperationType.MoveFile
                 || op.Type == OperationType.MoveFileSet)
             {
-                var libraryRoot = cachedLibraryRoot;
-                if (string.IsNullOrEmpty(libraryRoot))
-                {
-                    var settings = _configService.LoadMediaSettings();
-                    libraryRoot = ResolveLibraryRoot(settings);
-                }
-                if (string.IsNullOrEmpty(libraryRoot))
+                if (roots.Count == 0)
                 {
                     op.Status = OperationStatus.Failed;
                     op.ErrorMessage = "Library root is not configured.";
                     return;
                 }
-                if (!IsPathWithinRoot(op.SourcePath, libraryRoot) || !IsPathWithinRoot(op.TargetPath, libraryRoot))
+                if (!WithinOneRoot(op.SourcePath, op.TargetPath, roots))
                 {
                     op.Status = OperationStatus.Failed;
                     op.ErrorMessage = "Refused: operation would leave the library root.";
-                    _logger.Warn($"[Resort] Refused {op.Type}: {op.SourcePath} -> {op.TargetPath} (escape from {libraryRoot})");
+                    _logger.Warn($"[Resort] Refused {op.Type}: {op.SourcePath} -> {op.TargetPath} (escape from {string.Join(", ", roots)})");
                     return;
                 }
                 if (IsSymlink(op.SourcePath))
@@ -1046,6 +1047,13 @@ namespace RetroArr.Core.Games
             var relative = fullGame.Substring(fullLib.Length);
             var sepIndex = relative.IndexOf(Path.DirectorySeparatorChar);
             return sepIndex >= 0 ? relative.Substring(0, sepIndex) : relative;
+        }
+
+        // Both lie in the same library root, the deepest one of each
+        private static bool WithinOneRoot(string source, string target, IReadOnlyList<string> roots)
+        {
+            var root = MediaScannerService.RootOf(source, roots);
+            return IsPathWithinRoot(source, root) && IsPathWithinRoot(target, root) && MediaScannerService.RootOf(target, roots) == root;
         }
 
         private static bool IsPathWithinRoot(string candidate, string root)

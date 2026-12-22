@@ -6,12 +6,21 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using System.Collections.Generic;
+using System.Threading;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Hosting;
+using RetroArr.Api.V3.Auth;
+using RetroArr.Api.V3.Discovery;
 using NUnit.Framework;
 using RetroArr.Api.V3.Settings;
+using RetroArr.Core.Cache;
 using RetroArr.Core.Configuration;
 using RetroArr.Core.Data;
 using RetroArr.Core.Download.History;
 using RetroArr.Core.Games;
+using RetroArr.Core.Test.Games;
 using RetroArr.Core.Wishlist;
 
 namespace RetroArr.Core.Test.Data
@@ -64,8 +73,8 @@ namespace RetroArr.Core.Test.Data
             if (Directory.Exists(_root)) Directory.Delete(_root, true);
         }
 
-        private DatabaseController Controller(ReviewItemService? reviews = null) =>
-            new DatabaseController(_config, new DbFactory(_db), null!, new DuplicateGameMergeService(new DbFactory(_db), _config), reviews ?? new ReviewItemService(_config));
+        private DatabaseController Controller(ReviewItemService? reviews = null, IGameRepository? games = null) =>
+            new DatabaseController(_config, new DbFactory(_db), null!, new DuplicateGameMergeService(new DbFactory(_db), _config), reviews ?? new ReviewItemService(_config), games);
 
         // Missing is what the last scan found, as on the Problems page: a share that is not mounted is not a library
         // of missing games, and a stat of every path took minutes on spinning disks
@@ -168,6 +177,27 @@ namespace RetroArr.Core.Test.Data
             Assert.That((check.Tags.Count(), check.Platforms.Count(), check.DownloadHistory.Count()), Is.EqualTo((1, 2, 1)));
         }
 
+        // They write past the repository: a scan right after one read the library as it was
+        [TestCase("reset")]
+        [TestCase("repair")]
+        [TestCase("merge")]
+        public async Task ResetRepairAndMerge_ClearTheCachedLibrary(string action)
+        {
+            var cache = new MissingContentTest.FakeCache();
+            var games = new CachedGameRepository(new SqliteGameRepository(new DbFactory(_db)), cache, new CacheSettings());
+            var controller = Controller(games: games);
+
+            if (action == "reset")
+            {
+                var challenge = (DatabaseResetChallenge)((OkObjectResult)(await controller.ResetChallenge("library")).Result!).Value!;
+                await controller.ResetLibrary(new DatabaseResetRequest { Token = challenge.Token, Confirmation = challenge.Confirmation });
+            }
+            else if (action == "repair") await controller.Repair(new DatabaseRepairRequest());
+            else await new DuplicateGameMergeService(new DbFactory(_db), _config, games).MergeAsync();
+
+            Assert.That(cache.Removed, Is.EquivalentTo(new[] { CacheKeys.GamePrefix, CacheKeys.GamesPrefix, CacheKeys.DbStats }));
+        }
+
         // The review list's service holds the items in memory too, so its next change must not write the wiped ones back
         [Test]
         public async Task ResetLibrary_EmptiesTheReviewList()
@@ -229,6 +259,89 @@ namespace RetroArr.Core.Test.Data
                 "2026-11-03 12:00:01.0000|DEBUG|-|RetroArr.Download|GET http://prowlarr:9696/api/v1/search?query=x&apikey=[REDACTED]",
                 "2026-11-03 12:00:02.0000|DEBUG|-|RetroArr.Download|GET http://nzb/api?t=get&r=[REDACTED]&id=1"
             }));
+        }
+
+        private sealed class HookedFactory : IDbContextFactory<RetroArrDbContext>
+        {
+            private readonly DbContextOptions<RetroArrDbContext> _options;
+            private readonly Action _opened;
+            public HookedFactory(DbContextOptions<RetroArrDbContext> options, Action opened) => (_options, _opened) = (options, opened);
+            public RetroArrDbContext CreateDbContext() { _opened(); return new RetroArrDbContext(_options); }
+        }
+
+        private sealed class SentResponse : HttpResponseFeature
+        {
+            public List<Func<object, Task>> Completed { get; } = new();
+            public override void OnCompleted(Func<object, Task> callback, object state) => Completed.Add(_ => callback(state));
+        }
+
+        private sealed class Lifetime : IHostApplicationLifetime
+        {
+            public bool Stopped { get; private set; }
+            public CancellationToken ApplicationStarted => default;
+            public CancellationToken ApplicationStopping => default;
+            public CancellationToken ApplicationStopped => default;
+            public void StopApplication() => Stopped = true;
+        }
+
+        // The copy keeps scans out. After it the app stops once the answer is sent, the desktop app says it has to be
+        // restarted, and no scan writes to the old database until then; a failed copy lets scans start again.
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        [TestCase(false, false)]
+        public async Task Migrate_KeepsScansOut_AndRestartsWhenHeadless(bool success, bool desktop)
+        {
+            // The in-memory provider stands in for the server database that is left for SQLite
+            var source = success
+                ? new DbContextOptionsBuilder<RetroArrDbContext>().UseInMemoryDatabase(Path.GetRandomFileName()).Options
+                : _db;
+            // On disk, so a scan that starts goes for the library, which this scanner has none of, and throws
+            Directory.CreateDirectory(_lib);
+            var scanner = new MediaScannerService(_config, null!, null!, new TitleCleanerService());
+            string? during = null;
+            var scannedDuring = -1;
+            var factory = new HookedFactory(source, () =>
+            {
+                during = scanner.ScanHold;
+                scannedDuring = scanner.ScanAsync().GetAwaiter().GetResult();
+            });
+            var lifetime = new Lifetime();
+            var sent = new SentResponse();
+            var http = new DefaultHttpContext();
+            http.Features.Set<IHttpResponseFeature>(sent);
+            var controller = new DatabaseController(_config, factory, new DatabaseMigrationService(_config, factory, scanner), null!, new ReviewItemService(_config), lifetime: lifetime)
+            {
+                ControllerContext = new ControllerContext { HttpContext = http }
+            };
+            LocalRequest.Enabled = desktop;
+            try
+            {
+                var result = await controller.MigrateData(new DatabaseSettingsRequest { Type = "SQLite", SqlitePath = "moved.db" });
+
+                Assert.That(result, success ? Is.InstanceOf<OkObjectResult>() : Is.InstanceOf<BadRequestObjectResult>());
+                Assert.That((during != null, scannedDuring), Is.EqualTo((true, 0)));
+                Assert.That(scanner.ScanHold != null, Is.EqualTo(success));
+                Assert.That(lifetime.Stopped, Is.False);
+                foreach (var callback in sent.Completed) await callback(null!);
+                Assert.That(lifetime.Stopped, Is.EqualTo(success && !desktop));
+                if (success)
+                {
+                    var body = ((OkObjectResult)result).Value!;
+                    object? Get(string name) => body.GetType().GetProperty(name)!.GetValue(body);
+                    Assert.That((Get("restartRequired"), Get("restarting")), Is.EqualTo(((object)desktop, (object)!desktop)));
+                    Assert.That((string)Get("message")!, desktop ? Does.EndWith("Restart required.") : Does.Contain("stops now"));
+
+                    // Neither a scan request nor a second copy starts now
+                    var scan = new DiscoveryController(null!, scanner, null!, null!).TriggerDiscoveryScan(null);
+                    Assert.That(((ObjectResult)scan).StatusCode, Is.EqualTo(503));
+                    Assert.That(await controller.MigrateData(new DatabaseSettingsRequest { Type = "SQLite", SqlitePath = "moved.db" }), Is.InstanceOf<BadRequestObjectResult>());
+                }
+            }
+            finally
+            {
+                LocalRequest.Enabled = false;
+                SqliteConnection.ClearAllPools();
+            }
         }
     }
 }

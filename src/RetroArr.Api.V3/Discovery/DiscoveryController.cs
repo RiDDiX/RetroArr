@@ -50,6 +50,8 @@ namespace RetroArr.Api.V3.Discovery
         {
             if (_scanner.IsScanning)
                 return Conflict(new { success = false, message = MediaScannerService.ScanRunningMessage });
+            if (_scanner.ScanHold is { } hold)
+                return StatusCode(503, new { success = false, message = hold });
 
             _logger.Info($"[Discovery] TriggerScan FolderPath='{request?.FolderPath}' Platform='{request?.Platform}'");
             _ = Task.Run(async () =>

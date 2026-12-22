@@ -423,10 +423,10 @@ namespace RetroArr.Core.Test.Games
             await ctx.SaveChangesAsync();
         }
 
-        private LibraryResortService Service(IGameRepository repo)
+        private LibraryResortService Service(IGameRepository repo, string? destination = null)
         {
             var config = new ConfigurationService(_root);
-            config.SaveMediaSettings(new MediaSettings { FolderPath = _lib, DestinationPath = _lib });
+            config.SaveMediaSettings(new MediaSettings { FolderPath = _lib, DestinationPath = destination ?? _lib });
             return new LibraryResortService(repo, config);
         }
 
@@ -1335,6 +1335,67 @@ namespace RetroArr.Core.Test.Games
             await resort.ApplyAsync(new List<string>(), ConflictResolution.Skip);
 
             Assert.That(resort.GetHistory().Select(p => p.TotalCount), Is.EquivalentTo(new[] { 1, 0 }));
+        }
+
+        // With a destination of its own the library has two roots: a game is sorted within the one it lies in, and one
+        // outside both is not listed
+        [Test]
+        public async Task TwoRoots_AGameIsSortedWithinItsOwn()
+        {
+            var destination = Directory.CreateDirectory(Path.Combine(_root, "imports")).FullName;
+            var outside = Path.Combine(_root, "elsewhere", "Golden Sun!");
+            Put(outside, "Golden Sun.gba");
+            await Seed(
+                new Game { Id = 1, Title = "Advance Wars", PlatformId = 52, Path = Put(Path.Combine(_lib, "gba-games"), "Advance Wars.gba"), Status = GameStatus.Downloaded },
+                new Game { Id = 2, Title = "Metroid Fusion", PlatformId = 52, Path = Put(Path.Combine(destination, "gba-games"), "Metroid Fusion.gba"), Status = GameStatus.Downloaded },
+                new Game { Id = 3, Title = "Golden Sun", PlatformId = 52, Path = outside, Status = GameStatus.Downloaded });
+            var resort = Service(new SqliteGameRepository(new DbFactory(_db)), destination);
+
+            var issues = await resort.ScanAsync();
+            var plan = await resort.ApplyAsync(issues.Where(i => i.GameId != null).Select(i => i.Id).ToList(), ConflictResolution.Skip);
+
+            Assert.That(plan.Operations.Select(o => (o.GameId, o.Status, o.ErrorMessage)),
+                Is.EquivalentTo(new[] { ((int?)1, OperationStatus.Applied, (string?)null), (2, OperationStatus.Applied, null) }));
+            Assert.That(Row(1).Path, Is.EqualTo(Path.Combine(_lib, "gba", "Advance Wars.gba")));
+            Assert.That(Row(2).Path, Is.EqualTo(Path.Combine(destination, "gba", "Metroid Fusion.gba")));
+        }
+
+        [Test]
+        public async Task TwoRoots_OrphansOfBothAreReported()
+        {
+            var destination = Directory.CreateDirectory(Path.Combine(_root, "imports")).FullName;
+            var orphans = new[] { Put(Path.Combine(_lib, "gba"), "Advance Wars.gba"), Put(Path.Combine(destination, "gba"), "Metroid Fusion.gba") };
+            await Seed();
+
+            var issues = await Service(new SqliteGameRepository(new DbFactory(_db)), destination).ScanAsync();
+
+            Assert.That(issues.Where(i => i.IssueType == IssueType.OrphanedFile).Select(i => i.CurrentPath), Is.EquivalentTo(orphans));
+        }
+
+        // Without {Title} in the destination no folder is a game's own, so there is none to rename to
+        [TestCase("")]
+        [TestCase("{Platform}")]
+        public async Task DestinationWithoutATitle_GameFoldersAreLeft(string pattern)
+        {
+            var folder = Path.Combine(_lib, "gba", "Golden Sun");
+            Put(folder, "Golden Sun.gba");
+            var resort = await Resort(new Game { Id = 1, Title = "Golden Sun", PlatformId = 52, Path = folder, Status = GameStatus.Downloaded });
+            new ConfigurationService(_root).SaveMediaSettings(new MediaSettings { FolderPath = _lib, DestinationPath = _lib, DestinationPathPattern = pattern });
+
+            Assert.That((await resort.ScanAsync()).Select(i => (i.IssueType, i.ExpectedPath)), Is.Empty);
+        }
+
+        [Test]
+        public async Task FixPlatforms_TwoRoots_FixesTheGamesOfBoth()
+        {
+            var destination = Directory.CreateDirectory(Path.Combine(_root, "imports")).FullName;
+            await Seed(
+                new Game { Id = 1, Title = "Advance Wars", PlatformId = 20, Path = Put(Path.Combine(_lib, "gba"), "Advance Wars.gba"), Status = GameStatus.Downloaded },
+                new Game { Id = 2, Title = "Metroid Fusion", PlatformId = 20, Path = Put(Path.Combine(destination, "gba"), "Metroid Fusion.gba"), Status = GameStatus.Downloaded });
+
+            var fixes = await Service(new SqliteGameRepository(new DbFactory(_db)), destination).FixPlatformAssignmentsAsync();
+
+            Assert.That(fixes.Select(f => f.GameId), Is.EqualTo(new[] { 1, 2 }));
         }
 
         // A title the folder's platform has already stays where it is

@@ -12,6 +12,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using RetroArr.Api.V3.Dashboard;
+using RetroArr.Core.Cache;
+using RetroArr.Core.Configuration;
 using RetroArr.Core.Data;
 using RetroArr.Core.Games;
 
@@ -48,11 +50,12 @@ namespace RetroArr.Core.Test.Games
                         Images = { CoverUrl = "https://img/c.jpg", Screenshots = { "https://img/s1.jpg" } }
                     },
                     new Game { Title = "Contra", PlatformId = Nes, Region = "Japan", Added = added },
-                    new Game { Title = "Contra", PlatformId = Snes, Region = "", Added = added });
+                    new Game { Title = "Contra", PlatformId = Snes, Region = "", Added = added,
+                        Images = { BannerUrl = "https://ss/mediaJeu.php?devid=d&ssid=me&sspassword=secret&jeuid=3" } });
                 ctx.SaveChanges();
                 var first = ctx.Games.OrderBy(g => g.Id).First();
                 ctx.Tags.Add(new Tag { Name = "Favs", GameTags = { new GameTag { GameId = first.Id } } });
-                ctx.Collections.Add(new Collection { Name = "Run and gun", CollectionGames = { new CollectionGame { GameId = first.Id } } });
+                ctx.Collections.Add(new Collection { Name = "Run and gun", CoverUrl = "https://ss/mediaJeu.php?ssid=me&sspassword=secret&jeuid=3", CollectionGames = { new CollectionGame { GameId = first.Id } } });
                 ctx.GameReviews.Add(new GameReview { GameId = first.Id, UserRating = 90 });
                 ctx.SaveChanges();
             }
@@ -65,6 +68,7 @@ namespace RetroArr.Core.Test.Games
                 controller.HttpContext.Response.Body = body;
                 await controller.ExportLibrary();
                 json = Encoding.UTF8.GetString(body.ToArray());
+                Assert.That(json, Does.Not.Contain("sspassword"));
                 var export = JObject.Parse(json);
                 var firstId = ctx.Games.Min(g => g.Id);
                 Assert.That(export["games"]!.Count(), Is.EqualTo(3));
@@ -128,6 +132,21 @@ namespace RetroArr.Core.Test.Games
             Assert.That(await Controller(ctx, "not json").ImportLibrary(), Is.InstanceOf<BadRequestObjectResult>());
         }
 
+        // The import writes past the repository: a scan right after it read the library as it was
+        [Test]
+        public async Task Import_ClearsTheCachedLibrary()
+        {
+            using var connection = new SqliteConnection("DataSource=:memory:");
+            connection.Open();
+            using var ctx = new RetroArrDbContext(new DbContextOptionsBuilder<RetroArrDbContext>().UseSqlite(connection).Options);
+            ctx.Database.EnsureCreated();
+            var cache = new MissingContentTest.FakeCache();
+
+            await Controller(ctx, "{\"games\":[]}", new CachedGameRepository(null!, cache, new CacheSettings())).ImportLibrary();
+
+            Assert.That(cache.Removed, Does.Contain(CacheKeys.GamesPrefix));
+        }
+
         // One query for every game: the retrying PostgreSQL/MySQL strategy buffers a whole result before the first row is written
         [Test]
         public async Task Export_ReadsTheGamesInBatches()
@@ -154,11 +173,11 @@ namespace RetroArr.Core.Test.Games
             Assert.That(gameQueries, Is.EqualTo(3));
         }
 
-        private static DashboardController Controller(RetroArrDbContext ctx, string? body = null)
+        private static DashboardController Controller(RetroArrDbContext ctx, string? body = null, IGameRepository? games = null)
         {
             var http = new DefaultHttpContext();
             if (body != null) http.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
-            return new DashboardController(ctx, null!) { ControllerContext = new ControllerContext { HttpContext = http } };
+            return new DashboardController(ctx, games!) { ControllerContext = new ControllerContext { HttpContext = http } };
         }
     }
 }

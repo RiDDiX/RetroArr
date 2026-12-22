@@ -146,6 +146,9 @@ namespace RetroArr.Api.V3.Settings
             // The scanner would skip it, and "scan started" would be wrong
             if (_scannerService.IsScanning)
                 return Conflict(new { message = MediaScannerService.ScanRunningMessage });
+            // Not a 409: the UI answers that with its own text for a running scan
+            if (_scannerService.ScanHold is { } hold)
+                return StatusCode(503, new { message = hold });
 
             _logger.Info($"TriggerScan received. FolderPath: '{request?.FolderPath}', Platform: '{request?.Platform}', External: {request?.External == true}");
             // Run scan in background to avoid timeouts
@@ -205,7 +208,7 @@ namespace RetroArr.Api.V3.Settings
                 return Conflict(new { message = "Heal stopped - the rows fixed until then stay fixed." });
             }
             if (result == null)
-                return Conflict(new { message = "A scan is already running - heal will run at the end of it." });
+                return Conflict(new { message = _scannerService.ScanHold ?? "A scan is already running - heal will run at the end of it." });
             var (healed, dupesDropped, mergedDuplicates) = result.Value;
             return Ok(new { healed, dupesDropped, mergedDuplicates });
         }

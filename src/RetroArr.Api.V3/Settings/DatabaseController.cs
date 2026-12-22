@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using RetroArr.Core.Cache;
+using Microsoft.Extensions.Hosting;
+using RetroArr.Api.V3.Auth;
 using RetroArr.Core.Configuration;
 using RetroArr.Core.Data;
 using RetroArr.Core.Games;
@@ -21,19 +24,25 @@ namespace RetroArr.Api.V3.Settings
         private readonly DatabaseMigrationService _migrationService;
         private readonly DuplicateGameMergeService _mergeService;
         private readonly ReviewItemService _reviewItems;
+        private readonly IGameRepository? _games;
+        private readonly IHostApplicationLifetime? _lifetime;
 
         public DatabaseController(
             ConfigurationService configService,
             IDbContextFactory<RetroArrDbContext> contextFactory,
             DatabaseMigrationService migrationService,
             DuplicateGameMergeService mergeService,
-            ReviewItemService reviewItems)
+            ReviewItemService reviewItems,
+            IGameRepository? games = null,
+            IHostApplicationLifetime? lifetime = null)
         {
             _configService = configService;
             _contextFactory = contextFactory;
             _migrationService = migrationService;
             _mergeService = mergeService;
             _reviewItems = reviewItems;
+            _games = games;
+            _lifetime = lifetime;
         }
 
         [HttpGet]
@@ -122,18 +131,34 @@ namespace RetroArr.Api.V3.Settings
 
                 if (result.Success)
                 {
+                    // What the app still writes goes to the old database and is lost. Headless it stops once the answer
+                    // is out, and the container's restart policy starts it on the new one; the desktop app has nobody
+                    // to start it again.
+                    var restarting = !LocalRequest.Enabled && _lifetime != null;
+                    if (restarting)
+                    {
+                        Response.OnCompleted(() =>
+                        {
+                            _lifetime!.StopApplication();
+                            return Task.CompletedTask;
+                        });
+                    }
+
                     return Ok(new
                     {
                         success = true,
                         message = "Migration complete."
                             + (result.SkippedRows > 0 ? $" {result.SkippedRows} row(s) of deleted games, tags or collections were left out." : "")
                             + (result.UnknownPlatformGames > 0 ? $" {result.UnknownPlatformGames} game(s) of a missing platform were moved to Unknown and flagged for review." : "")
-                            + " Restart required.",
+                            + (restarting
+                                ? " RetroArr stops now to restart on the new database. Without a restart policy for the container, start it yourself."
+                                : " Restart required."),
                         backupPath = result.BackupPath,
                         rowCounts = result.RowCounts.ToDictionary(
                             kv => kv.Key,
                             kv => new { source = kv.Value.Source, target = kv.Value.Target }),
-                        restartRequired = true
+                        restartRequired = !restarting,
+                        restarting
                     });
                 }
                 else
@@ -360,6 +385,11 @@ namespace RetroArr.Api.V3.Settings
             {
                 return BadRequest(new { error = ex.Message });
             }
+            finally
+            {
+                // Its steps are stored one by one, so also when a later one failed
+                if (_games is CachedGameRepository cached) await cached.InvalidateAllGameCaches();
+            }
         }
 
         private static (string, int, string) TitleKey(string title, int platformId, string? region) =>
@@ -437,6 +467,7 @@ namespace RetroArr.Api.V3.Settings
                     () => context.GameReviews.ExecuteDeleteAsync(),
                     () => context.Collections.ExecuteDeleteAsync(),
                     () => context.Games.ExecuteDeleteAsync());
+                if (_games is CachedGameRepository cached) await cached.InvalidateAllGameCaches();
 
                 // review_items.json lives outside the DB, and its service holds the items in memory
                 _reviewItems.Clear();

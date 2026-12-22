@@ -54,9 +54,10 @@ namespace RetroArr.Core.Games
             var clusters = new List<DuplicateCluster>();
             var list = games.ToList();
 
-            // 1) Same dir + stem + platform.
+            // 1) Same dir + stem + platform, for the files of a disc only. A folder's name has no extension: "Super
+            // Mario Bros. 3" and "Super Mario Bros. Deluxe" are two games.
             var stemGroups = list
-                .Where(g => !string.IsNullOrWhiteSpace(g.Path))
+                .Where(g => FileSetResolver.IsDiscFile(g.Path))
                 .Select(g => new
                 {
                     Game = g,

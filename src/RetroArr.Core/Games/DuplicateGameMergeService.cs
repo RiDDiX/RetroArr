@@ -22,11 +22,13 @@ namespace RetroArr.Core.Games
     {
         private readonly IDbContextFactory<RetroArrDbContext> _contextFactory;
         private readonly ConfigurationService _config;
+        private readonly IGameRepository? _games;
 
-        public DuplicateGameMergeService(IDbContextFactory<RetroArrDbContext> contextFactory, ConfigurationService config)
+        public DuplicateGameMergeService(IDbContextFactory<RetroArrDbContext> contextFactory, ConfigurationService config, IGameRepository? games = null)
         {
             _contextFactory = contextFactory;
             _config = config;
+            _games = games;
         }
 
         public Task<DuplicateMergeResult> MergeAsync(CancellationToken ct = default) => MergeAsync(null, ct);
@@ -45,6 +47,8 @@ namespace RetroArr.Core.Games
             }
             finally
             {
+                // A merge that stopped halfway keeps the clusters it stored
+                if (_games is CachedGameRepository cached) await cached.InvalidateAllGameCaches();
                 _merging.Release();
             }
         }
@@ -97,7 +101,9 @@ namespace RetroArr.Core.Games
                 var winner = DuplicateGameDetector.PickWinner(new DuplicateCluster { Games = alive });
                 var losers = alive.Where(m => m.GameId != winner.GameId).Select(m => m.GameId).ToList();
 
-                var survivor = await context.Games.FirstAsync(g => g.Id == winner.GameId, ct);
+                // Gone since the library was read (merged into another entry, deleted): left for the next merge
+                var survivor = await context.Games.FirstOrDefaultAsync(g => g.Id == winner.GameId, ct);
+                if (survivor == null) continue;
                 var loserRows = await context.Games.Where(g => losers.Contains(g.Id)).OrderBy(g => g.Id).ToListAsync(ct);
                 foreach (var loser in loserRows) TakeOver(survivor, loser, Takes(survivor, loser, roots ?? Array.Empty<string>(), Breaker));
                 // unless the IGDB id is another release's there (another region)

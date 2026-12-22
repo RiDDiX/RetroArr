@@ -143,23 +143,6 @@ namespace RetroArr.Core.Test.Games
         }
 
         [Test]
-        public void ResolveDirectory_GroupsFileSets()
-        {
-            var bin1 = Path.Combine(_tempDir, "Track 01.bin");
-            File.WriteAllText(bin1, "data");
-            var cue = Path.Combine(_tempDir, "Game.cue");
-            File.WriteAllText(cue, "FILE \"Track 01.bin\" BINARY\n");
-            var standalone = Path.Combine(_tempDir, "Other.iso");
-            File.WriteAllText(standalone, "data");
-
-            var sets = FileSetResolver.ResolveDirectory(_tempDir);
-
-            Assert.That(sets.Count, Is.EqualTo(2));
-            var cueSet = sets.First(s => s.Type == FileSetType.CueBin);
-            Assert.That(cueSet.CompanionFiles.Count, Is.EqualTo(1));
-        }
-
-        [Test]
         public void Resolve_EmptyPath_ReturnsSingle()
         {
             var set = FileSetResolver.Resolve(string.Empty);

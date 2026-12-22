@@ -6,9 +6,11 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.IO;
 using System.Diagnostics.CodeAnalysis;
+using RetroArr.Core.Games;
 
 namespace RetroArr.Core.MetadataSource.ScreenScraper
 {
@@ -292,6 +294,25 @@ namespace RetroArr.Core.MetadataSource.ScreenScraper
                 return null;
             }
         }
+
+        // The user's own login, which ScreenScraper may echo in its media links and doesn't need there
+        private static readonly Regex _userLogin = new(@"(?<=[?&])(ssid|sspassword)=[^&]*&?", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        [return: NotNullIfNotNull(nameof(url))]
+        public static string? WithoutLogin(string? url) => url == null ? null : _userLogin.Replace(url, "").TrimEnd('?', '&');
+
+        // For images that leave the server, as in the library export
+        public static GameImages? WithoutLogin(GameImages? images) => images == null ? null : new GameImages
+        {
+            CoverUrl = WithoutLogin(images.CoverUrl),
+            CoverLargeUrl = WithoutLogin(images.CoverLargeUrl),
+            BackgroundUrl = WithoutLogin(images.BackgroundUrl),
+            BannerUrl = WithoutLogin(images.BannerUrl),
+            BoxBackUrl = WithoutLogin(images.BoxBackUrl),
+            VideoUrl = WithoutLogin(images.VideoUrl),
+            Screenshots = images.Screenshots.Select(u => WithoutLogin(u)).ToList(),
+            Artworks = images.Artworks.Select(u => WithoutLogin(u)).ToList()
+        };
 
         public static string GetMediaUrl(List<ScreenScraperMedia>? medias, string type, string region = "wor")
         {

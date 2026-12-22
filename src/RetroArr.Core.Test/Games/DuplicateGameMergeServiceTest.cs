@@ -377,6 +377,46 @@ namespace RetroArr.Core.Test.Games
             Assert.That(factory.Opened, Is.EqualTo(2));
         }
 
+        // Deletes a game right before the merge reads its row
+        private sealed class GoneBeforeTheSecondRead : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+        {
+            private int _reads;
+            public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+                System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+                Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+            {
+                if (++_reads == 2)
+                {
+                    using var delete = command.Connection!.CreateCommand();
+                    delete.CommandText = "DELETE FROM Games WHERE Id = 1";
+                    delete.ExecuteNonQuery();
+                }
+                return new(result);
+            }
+        }
+
+        // A merge into another entry or a delete meanwhile took the winner: its cluster is left, the others are merged
+        [Test]
+        public async Task MergeAsync_AWinnerGoneMeanwhile_IsSkipped()
+        {
+            using (var ctx = new RetroArrDbContext(_sqlite))
+            {
+                ctx.Games.AddRange(
+                    new Game { Id = 1, Title = "Chrono Trigger", PlatformId = Snes, IgdbId = 5 },
+                    new Game { Id = 2, Title = "chrono trigger", PlatformId = Snes },
+                    new Game { Id = 3, Title = "Golden Sun", PlatformId = Gba, IgdbId = 6 },
+                    new Game { Id = 4, Title = "golden sun", PlatformId = Gba });
+                await ctx.SaveChangesAsync();
+            }
+            var options = new DbContextOptionsBuilder<RetroArrDbContext>().UseSqlite(_connection).AddInterceptors(new GoneBeforeTheSecondRead()).Options;
+
+            var result = await new DuplicateGameMergeService(new DbFactory(options), _config).MergeAsync();
+
+            using var check = new RetroArrDbContext(_sqlite);
+            Assert.That(check.Games.Select(g => g.Id), Is.EquivalentTo(new[] { 2, 3 }));
+            Assert.That(result.RowsMerged, Is.EqualTo(1));
+        }
+
         // The rows of both entries find their files by the survivor's path: the survivor's own stay relative to its
         // folder, the merged single file's (relative to the platform folder) keep their full path
         [Test]

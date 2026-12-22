@@ -210,7 +210,8 @@ namespace RetroArr.Core.Cache
             await _cache.RemoveAsync(CacheKeys.DbStats);
         }
 
-        private async Task InvalidateAllGameCaches()
+        // The same for a change of many games (duplicate merge, repair, reset, import of a library)
+        public async Task InvalidateAllGameCaches()
         {
             await _cache.RemoveByPrefixAsync(CacheKeys.GamePrefix);
             await _cache.RemoveByPrefixAsync(CacheKeys.GamesPrefix);

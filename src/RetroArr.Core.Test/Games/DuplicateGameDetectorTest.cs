@@ -220,6 +220,33 @@ namespace RetroArr.Core.Test.Games
             Assert.That(winner.GameId, Is.EqualTo(6));
         }
 
+        // What follows the last dot of a folder's name is no extension
+        [Test]
+        public void Detect_FolderGamesWithADotInTheirName_NotFlagged()
+        {
+            var games = new List<DuplicateProbe>
+            {
+                new() { Id = 1, Title = "Super Mario Bros. 3", PlatformId = 41, Path = "/lib/snes/Super Mario Bros. 3" },
+                new() { Id = 2, Title = "Super Mario Bros. Deluxe", PlatformId = 41, Path = "/lib/snes/Super Mario Bros. Deluxe" }
+            };
+
+            Assert.That(DuplicateGameDetector.Detect(games), Is.Empty);
+        }
+
+        // Two ROMs of one name are one game by their title, not by their file name
+        [TestCase("Contra", "Contra", 1)]
+        [TestCase("Contra", "Probotector", 0)]
+        public void Detect_RomFilesOfDifferentTypeWithOneStem_GoByTheirTitle(string first, string second, int clusters)
+        {
+            var games = new List<DuplicateProbe>
+            {
+                new() { Id = 1, Title = first, PlatformId = 41, Path = "/lib/snes/Contra.sfc" },
+                new() { Id = 2, Title = second, PlatformId = 41, Path = "/lib/snes/Contra.zip" }
+            };
+
+            Assert.That(DuplicateGameDetector.Detect(games).Select(c => c.Reason), Is.EqualTo(Enumerable.Repeat(DuplicateReason.TitleAndPlatform, clusters)));
+        }
+
         [Test]
         public void Detect_NoDuplicates_ReturnsEmpty()
         {

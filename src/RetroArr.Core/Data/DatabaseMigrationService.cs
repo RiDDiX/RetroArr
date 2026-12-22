@@ -73,7 +73,26 @@ namespace RetroArr.Core.Data
             return backupPath;
         }
 
+        // No scan runs during the copy, nor after it: the app stays on the old database until it restarts, and what a
+        // scan writes there would be lost
         public async Task<MigrationProgress> MigrateAsync(DatabaseSettings targetSettings)
+        {
+            if (!_scanner.TryHoldScans("The library is being copied to another database. Start the scan again when that is done."))
+                return new MigrationProgress { Error = _scanner.ScanHold ?? "Cannot migrate while a scan is in progress. Stop the scan first." };
+
+            var progress = new MigrationProgress();
+            try
+            {
+                progress = await CopyAsync(targetSettings);
+                return progress;
+            }
+            finally
+            {
+                _scanner.SetScanHold(progress.Success ? "The library was moved to another database. Restart RetroArr to use it, then scan." : null);
+            }
+        }
+
+        private async Task<MigrationProgress> CopyAsync(DatabaseSettings targetSettings)
         {
             var progress = new MigrationProgress { TotalSteps = 6 };
 
@@ -82,9 +101,6 @@ namespace RetroArr.Core.Data
                 // Step 1: Pre-checks
                 progress.Step = "Pre-checks";
                 progress.StepNumber = 1;
-
-                if (_scanner.IsScanning)
-                    throw new InvalidOperationException("Cannot migrate while a scan is in progress. Stop the scan first.");
 
                 using var sourceContext = await _contextFactory.CreateDbContextAsync();
                 if (DatabaseServiceExtensions.RunningType(sourceContext) == targetSettings.Type)

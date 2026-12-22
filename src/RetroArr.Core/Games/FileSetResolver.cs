@@ -28,8 +28,7 @@ namespace RetroArr.Core.Games
         Single,
         CueBin,
         M3U,
-        GDI,
-        FolderROM
+        GDI
     }
 
     public static class FileSetResolver
@@ -99,37 +98,6 @@ namespace RetroArr.Core.Games
             if (!listings.TryGetValue(dir, out var byStem))
                 listings[dir] = byStem = Directory.GetFiles(dir, "*", _anyCase).ToLookup(f => Path.GetFileNameWithoutExtension(f), StringComparer.OrdinalIgnoreCase);
             return byStem;
-        }
-
-        public static List<FileSet> ResolveDirectory(string directoryPath)
-        {
-            if (!Directory.Exists(directoryPath))
-                return new List<FileSet>();
-
-            var sets = new List<FileSet>();
-            var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            var files = Directory.GetFiles(directoryPath)
-                .OrderBy(f => Path.GetExtension(f).ToLowerInvariant() switch
-                {
-                    ".m3u" => 0,
-                    ".cue" => 1,
-                    ".gdi" => 2,
-                    _ => 3
-                })
-                .ToList();
-
-            foreach (var file in files)
-            {
-                if (claimed.Contains(file)) continue;
-
-                var set = Resolve(file);
-                sets.Add(set);
-                foreach (var f in set.AllFiles)
-                    claimed.Add(f);
-            }
-
-            return sets;
         }
 
         private static FileSet ResolveCueBin(string cuePath, Dictionary<string, ILookup<string, string>>? listings)
@@ -250,6 +218,9 @@ namespace RetroArr.Core.Games
             ".cue", ".bin", ".iso", ".gdi", ".m3u", ".toc",
             ".mds", ".mdf", ".ccd", ".img", ".sub", ".sbi"
         };
+
+        // By the name alone, so an offline library gives the same answer
+        internal static bool IsDiscFile(string? path) => _multiFileDiscExts.Contains(Path.GetExtension(path) ?? string.Empty);
 
         private static FileSet ResolveSingleWithCompanions(string filePath, Dictionary<string, ILookup<string, string>>? listings)
         {

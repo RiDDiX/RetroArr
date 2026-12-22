@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RetroArr.Core.Data;
 using RetroArr.Core.Games;
+using RetroArr.Core.MetadataSource.ScreenScraper;
 
 namespace RetroArr.Api.V3.Dashboard
 {
@@ -217,7 +218,7 @@ namespace RetroArr.Api.V3.Dashboard
                 c.Id,
                 c.Name,
                 c.Description,
-                c.CoverUrl,
+                CoverUrl = ScreenScraperClient.WithoutLogin(c.CoverUrl),
                 GameIds = c.CollectionGames.Select(cg => cg.GameId).ToList()
             }).ToListAsync();
             var tags = await _context.Tags.AsNoTracking().Select(t => new
@@ -294,7 +295,7 @@ namespace RetroArr.Api.V3.Dashboard
                         g.IsExternal,
                         g.Region,
                         g.Added,
-                        Images = g.Images
+                        Images = ScreenScraperClient.WithoutLogin(g.Images)
                     })
                     .ToListAsync(cancellationToken);
                 foreach (var game in batch) yield return game;
@@ -358,6 +359,7 @@ namespace RetroArr.Api.V3.Dashboard
                 }
 
                 await _context.SaveChangesAsync();
+                if (_gameRepository is RetroArr.Core.Cache.CachedGameRepository cached) await cached.InvalidateAllGameCaches();
 
                 return Ok(new
                 {
