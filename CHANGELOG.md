@@ -1,3 +1,11 @@
+## v1.0.249 (2026-12-30)
+
+### Changes
+- feat: add/remove games to/from collections from library and game page (c9250e3)
+- fix: scanner, resort, web player, msi launcher fixes (c41d9e3)
+- fix(deps): resolve 6 alerts in axios, domutils, postcss-selector-parser, vite (7b77c41)
+- Add zip and 7z to all platform scan rules (e2ecec6)
+
 ## v1.0.248 (2026-12-22)
 
 ### Changes
