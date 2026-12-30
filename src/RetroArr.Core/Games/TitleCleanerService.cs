@@ -725,6 +725,7 @@ namespace RetroArr.Core.Games
         private static readonly HashSet<string> _supplementaryFileExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
             ".nsp", ".nsz", ".xci", ".xcz", ".cia", ".3ds", ".nds", ".gba", ".gbc", ".gb", ".nes", ".sfc", ".smc", ".n64", ".z64", ".v64",
+            ".3dsx", ".z3dsx", ".zcci", ".zcxi", ".zcia", ".bcci", ".bcxi", ".bcia",
             ".gcm", ".wbfs", ".wad", ".wua", ".wup", ".pkg", ".rap", ".vpk", ".iso", ".bin", ".cue", ".chd", ".pbp", ".cso", ".xex", ".god",
             ".exe", ".msi", ".dmg", ".app", ".appimage", ".sh", ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".zst", ".tgz",
             ".tbz2", ".txz", ".md", ".smd", ".gen", ".cdi", ".gdi", ".rom", ".img", ".ips", ".bps", ".ups", ".xdelta"

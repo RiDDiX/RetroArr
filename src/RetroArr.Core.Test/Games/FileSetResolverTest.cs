@@ -414,6 +414,20 @@ namespace RetroArr.Core.Test.Games
             Assert.That(FileSetResolver.Resolve(cuePath, listings).CompanionFiles, Is.EqualTo(new[] { track }));
         }
 
+        [TestCase("setup.exe", "setup-1.bin", "Setup-2.bin", "setup-10a.bin")]
+        [TestCase("Game.part1.rar", "Game.part2.rar", "Game.part10.rar")]
+        [TestCase("a*b.exe", "a*b-1.bin")]
+        [TestCase("Ga?e.part1.rar", "Ga?e.part2.rar")]
+        public void Resolve_SplitInstallerOrArchive_FindsItsParts(string first, params string[] parts)
+        {
+            if (OperatingSystem.IsWindows() && first.IndexOfAny(new[] { '*', '?' }) >= 0) Assert.Ignore("no file name on Windows");
+            var others = new[] { "Other-1.bin", "setup-soundtrack.bin", "setup-1-extras.bin", "axb-1.bin", "Game.rar", "Game.partial.rar", "Gate.part2.rar" };
+            foreach (var name in parts.Append(first).Concat(others))
+                File.WriteAllText(Path.Combine(_tempDir, name), "data");
+
+            Assert.That(FileSetResolver.Resolve(Path.Combine(_tempDir, first)).CompanionFiles, Is.EquivalentTo(parts.Select(p => Path.Combine(_tempDir, p))));
+        }
+
         [Test]
         public void Resolve_M3UListingItself_IsNotFollowed()
         {

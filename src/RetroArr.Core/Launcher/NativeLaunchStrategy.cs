@@ -40,7 +40,7 @@ namespace RetroArr.Core.Launcher
             else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
             {
                 startInfo.FileName = "open";
-                startInfo.Arguments = $"\"{path}\"";
+                startInfo.ArgumentList.Add(path);
                 startInfo.UseShellExecute = false; 
             }
             else
@@ -64,7 +64,8 @@ namespace RetroArr.Core.Launcher
 
         public static void ConfigureLinuxLaunch(ProcessStartInfo startInfo, string path, string? preferredRunner)
         {
-            var isWindowsExe = Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase);
+            var isMsi = Path.GetExtension(path).Equals(".msi", StringComparison.OrdinalIgnoreCase);
+            var isWindowsExe = isMsi || Path.GetExtension(path).ToLowerInvariant() is ".exe" or ".bat" or ".cmd";
             startInfo.UseShellExecute = false;
 
             if (!isWindowsExe)
@@ -75,8 +76,15 @@ namespace RetroArr.Core.Launcher
                 return;
             }
 
+            // What lies in a prefix was installed there and runs in it. Proton calls its prefix pfx, here and in Steam's
+            // compatdata; any other drive_c is Wine's.
+            var driveC = path.LastIndexOf("/drive_c/", StringComparison.Ordinal);
+            var prefix = driveC > 0 ? path[..driveC] : null;
+            var inProton = Path.GetFileName(prefix) == "pfx";
+            var inWine = prefix != null && !inProton;
+
             // Windows .exe on Linux - resolve runner
-            var runner = ResolveRunner(preferredRunner);
+            var runner = inWine && preferredRunner is null or "" or "auto" ? "wine" : ResolveRunner(preferredRunner);
             _logger.Info($"[NativeLaunchStrategy] Windows exe on Linux. Runner: {runner}");
 
             switch (runner)
@@ -86,9 +94,11 @@ namespace RetroArr.Core.Launcher
                     if (protonPath != null)
                     {
                         startInfo.FileName = protonPath;
-                        startInfo.Arguments = $"run \"{path}\"";
-                        startInfo.EnvironmentVariables["STEAM_COMPAT_DATA_PATH"] = 
-                            Path.Combine(Path.GetDirectoryName(path) ?? "/tmp", "pfx");
+                        startInfo.ArgumentList.Add("run");
+                        // Proton does not create the folder itself
+                        startInfo.EnvironmentVariables["STEAM_COMPAT_DATA_PATH"] = Directory.CreateDirectory(inProton
+                            ? Path.GetDirectoryName(prefix)!
+                            : Path.Combine(Path.GetDirectoryName(path) ?? "/tmp", "pfx")).FullName;
                         startInfo.EnvironmentVariables["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = 
                             FindSteamInstallPath() ?? "";
                         _logger.Info($"[NativeLaunchStrategy] Using Proton: {protonPath}");
@@ -97,16 +107,23 @@ namespace RetroArr.Core.Launcher
                     {
                         _logger.Info("[NativeLaunchStrategy] Proton not found, falling back to Wine.");
                         startInfo.FileName = "wine";
-                        startInfo.Arguments = $"\"{path}\"";
                     }
                     break;
 
                 case "wine":
                 default:
                     startInfo.FileName = "wine";
-                    startInfo.Arguments = $"\"{path}\"";
                     break;
             }
+
+            if (inWine && startInfo.FileName == "wine") startInfo.EnvironmentVariables["WINEPREFIX"] = prefix;
+
+            if (isMsi)
+            {
+                startInfo.ArgumentList.Add("msiexec");
+                startInfo.ArgumentList.Add("/i");
+            }
+            startInfo.ArgumentList.Add(path);
         }
 
         public static string ResolveRunner(string? preferredRunner)

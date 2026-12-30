@@ -351,14 +351,14 @@ const EmulatorJsSettings: React.FC<EmulatorJsSettingsProps> = () => {
                             </thead>
                             <tbody>
                                 {[
-                                    { platform: 'Nintendo Entertainment System', core: 'fceumm / nestopia', ext: '.nes, .fds' },
+                                    { platform: 'Nintendo Entertainment System', core: 'fceumm', ext: '.nes, .fds' },
                                     { platform: 'Super Nintendo', core: 'snes9x', ext: '.sfc, .smc' },
                                     { platform: 'Nintendo 64', core: 'mupen64plus_next', ext: '.n64, .z64, .v64' },
                                     { platform: 'Game Boy', core: 'gambatte', ext: '.gb' },
                                     { platform: 'Game Boy Color', core: 'gambatte', ext: '.gbc' },
                                     { platform: 'Game Boy Advance', core: 'mgba', ext: '.gba' },
-                                    { platform: 'Nintendo DS', core: 'desmume / melonds', ext: '.nds' },
-                                    { platform: 'Sega Master System', core: 'genesis_plus_gx', ext: '.sms' },
+                                    { platform: 'Nintendo DS', core: 'melonds', ext: '.nds' },
+                                    { platform: 'Sega Master System', core: 'smsplus', ext: '.sms' },
                                     { platform: 'Sega Mega Drive / Genesis', core: 'genesis_plus_gx', ext: '.md, .gen, .bin' },
                                     { platform: 'Sega Game Gear', core: 'genesis_plus_gx', ext: '.gg' },
                                     { platform: 'Sega Saturn', core: 'yabause', ext: '.iso, .cue, .bin' },
@@ -371,11 +371,8 @@ const EmulatorJsSettings: React.FC<EmulatorJsSettingsProps> = () => {
                                     { platform: 'Atari Lynx', core: 'handy', ext: '.lnx' },
                                     { platform: 'Atari Jaguar', core: 'virtualjaguar', ext: '.j64, .jag' },
                                     { platform: 'PC Engine / TurboGrafx-16', core: 'mednafen_pce', ext: '.pce, .cue' },
-                                    { platform: '3DO', core: 'opera', ext: '.iso, .cue' },
-                                    { platform: 'Arcade (MAME)', core: 'mame2003', ext: '.zip' },
-                                    { platform: 'Neo Geo', core: 'fbalpha2012_neogeo', ext: '.zip' },
-                                    { platform: 'WonderSwan / Color', core: 'mednafen_wswan', ext: '.ws, .wsc' },
-                                    { platform: 'Virtual Boy', core: 'mednafen_vb', ext: '.vb' },
+                                    { platform: 'Arcade (MAME)', core: 'fbneo', ext: '.zip' },
+                                    { platform: 'Virtual Boy', core: 'beetle_vb', ext: '.vb' },
                                 ].map((item, idx) => (
                                     <tr key={idx} style={{ borderBottom: '1px solid var(--ctp-surface0)' }}>
                                         <td style={{ padding: '8px', color: 'var(--ctp-text)' }}>{item.platform}</td>

@@ -491,6 +491,9 @@ export const translations = {
         biosTitle: 'Archivos BIOS',
         biosPathDesc: 'Coloca en esta carpeta los archivos BIOS que necesita cada núcleo (p. ej. scph1001.bin para PS1, saturn_bios.bin). RetroArr se los entrega a EmulatorJS cuando un juego los necesita.',
         biosPath: 'Carpeta de BIOS',
+        missingBiosTitle: 'Falta un archivo BIOS',
+        missingBiosBody: 'El juego no arranca en el navegador sin este archivo. Cópialo en la carpeta de BIOS y vuelve a pulsar Play.',
+        missingBiosRegion: 'El juego no arranca en el navegador sin uno de estos archivos: el de la región del juego (U = EE. UU., E = Europa, J = Japón). Cópialo en la carpeta de BIOS y vuelve a pulsar Play.',
         trashTitle: 'Papelera',
         trashPathDesc: 'Los archivos de juegos eliminados se mueven primero aquí para que puedas restaurarlos. Pon la retención en 0 para conservar las entradas hasta que vacíes la papelera manualmente.',
         trashPath: 'Carpeta de la papelera',
@@ -718,6 +721,8 @@ export const translations = {
         trashSize: 'Tamaño',
         tryDifferentQuery: 'Prueba con otra búsqueda o revisa la configuración de tus indexadores.',
         versionAndChangelog: 'Versión y registro de cambios',
+        resortBiosHint: 'Solo informativo: los archivos BIOS no se importan, muévelo a mano',
+        resortOrphanHint: 'Solo informativo: un escaneo de la biblioteca lo importa',
     },
     en: {
         // Settings
@@ -1229,6 +1234,9 @@ export const translations = {
         webhooksFillNameUrl: 'Name and URL are required.',
         biosTitle: 'BIOS files',
         biosPath: 'BIOS folder',
+        missingBiosTitle: 'BIOS file missing',
+        missingBiosBody: 'The game does not start in the browser without this file. Copy it to the BIOS folder and press Play again.',
+        missingBiosRegion: 'The game does not start in the browser without one of these files: the one for the region of the game (U = USA, E = Europe, J = Japan). Copy it to the BIOS folder and press Play again.',
         biosPathDesc: 'Drop core-specific BIOS files (e.g. scph1001.bin for PS1, saturn_bios.bin) into this folder. RetroArr serves them to EmulatorJS when a game requires them.',
         openSettings: 'Open Settings',
         igdbSetupHint: 'Add your IGDB client ID and secret in Settings → Metadata Providers so RetroArr can pull metadata.',
@@ -1446,6 +1454,8 @@ export const translations = {
         searchEmpty: 'No matches found.',
         searchProblem: 'Search did not complete.',
         steamNotConnected: 'Steam not connected or configured.',
+        resortBiosHint: 'Only reported: BIOS files are not imported, move it by hand',
+        resortOrphanHint: 'Only reported: a library scan imports it',
     },
     fr: {
         // Post-Download Management
@@ -1923,6 +1933,9 @@ export const translations = {
         biosTitle: 'Fichiers BIOS',
         biosPathDesc: 'Placez dans ce dossier les fichiers BIOS propres à chaque cœur (p. ex. scph1001.bin pour la PS1, saturn_bios.bin). RetroArr les fournit à EmulatorJS quand un jeu en a besoin.',
         biosPath: 'Dossier BIOS',
+        missingBiosTitle: 'Fichier BIOS manquant',
+        missingBiosBody: 'Le jeu ne démarre pas dans le navigateur sans ce fichier. Copiez-le dans le dossier BIOS et appuyez de nouveau sur Play.',
+        missingBiosRegion: 'Le jeu ne démarre pas dans le navigateur sans l’un de ces fichiers : celui de la région du jeu (U = États-Unis, E = Europe, J = Japon). Copiez-le dans le dossier BIOS et appuyez de nouveau sur Play.',
         trashTitle: 'Corbeille',
         trashPathDesc: "Les fichiers de jeux supprimés sont d'abord déplacés ici pour pouvoir être restaurés. Mettez la rétention à 0 pour garder les entrées jusqu'à ce que vous vidiez la corbeille vous-même.",
         trashPath: 'Dossier de la corbeille',
@@ -2164,6 +2177,8 @@ export const translations = {
         trashSize: 'Taille',
         tryDifferentQuery: 'Essayez un autre terme de recherche ou vérifiez la configuration de vos indexeurs.',
         versionAndChangelog: 'Version et journal des modifications',
+        resortBiosHint: 'Simple signalement : les fichiers BIOS ne sont pas importés, déplacez-le à la main',
+        resortOrphanHint: "Simple signalement : une analyse de la bibliothèque l'importe",
     },
     de: {
         // Post-Download Management
@@ -2691,6 +2706,9 @@ export const translations = {
         biosTitle: 'BIOS-Dateien',
         biosPathDesc: 'BIOS-Dateien der Cores (z. B. scph1001.bin für PS1, saturn_bios.bin) gehören in diesen Ordner. RetroArr stellt sie EmulatorJS bereit, wenn ein Spiel sie braucht.',
         biosPath: 'BIOS-Ordner',
+        missingBiosTitle: 'BIOS-Datei fehlt',
+        missingBiosBody: 'Ohne diese Datei startet das Spiel nicht im Browser. Bitte in den BIOS-Ordner kopieren und noch einmal auf Play klicken.',
+        missingBiosRegion: 'Ohne eine dieser Dateien startet das Spiel nicht im Browser. Es muss die für die Region des Spiels sein (U = USA, E = Europa, J = Japan). Bitte in den BIOS-Ordner kopieren und noch einmal auf Play klicken.',
         trashTitle: 'Papierkorb',
         trashPathDesc: 'Gelöschte Spieldateien landen zuerst hier und lassen sich so wiederherstellen. Bei einer Aufbewahrung von 0 bleiben die Einträge, bis der Papierkorb von Hand geleert wird.',
         trashPath: 'Papierkorb-Ordner',
@@ -2883,6 +2901,8 @@ export const translations = {
         trashRestored: 'Am ursprünglichen Pfad wiederhergestellt.',
         trashSize: 'Größe',
         versionAndChangelog: 'Version und Changelog',
+        resortBiosHint: 'Nur gemeldet: BIOS-Dateien werden nicht importiert, bitte von Hand verschieben',
+        resortOrphanHint: 'Nur gemeldet: Ein Bibliotheksscan importiert den Eintrag',
     },
     ru: {
         // Post-Download Management
@@ -3344,6 +3364,9 @@ export const translations = {
         biosTitle: 'Файлы BIOS',
         biosPathDesc: 'Положите в эту папку файлы BIOS для ядер (например scph1001.bin для PS1, saturn_bios.bin). RetroArr передаёт их EmulatorJS, когда они нужны игре.',
         biosPath: 'Папка BIOS',
+        missingBiosTitle: 'Нет файла BIOS',
+        missingBiosBody: 'Без этого файла игра не запускается в браузере. Скопируйте его в папку BIOS и снова нажмите Play.',
+        missingBiosRegion: 'Без одного из этих файлов игра не запускается в браузере. Нужен файл для региона игры (U — США, E — Европа, J — Япония). Скопируйте его в папку BIOS и снова нажмите Play.',
         trashTitle: 'Корзина',
         trashPathDesc: 'Удалённые файлы игр сначала перемещаются сюда, чтобы их можно было восстановить. При сроке хранения 0 записи остаются, пока вы не очистите корзину вручную.',
         trashPath: 'Папка корзины',
@@ -3598,6 +3621,8 @@ export const translations = {
         uninstall: 'Удалить',
         uninstallerLaunched: 'Деинсталлятор запущен',
         versionAndChangelog: 'Версия и список изменений',
+        resortBiosHint: 'Только для сведения: файлы BIOS не импортируются, переместите файл вручную',
+        resortOrphanHint: 'Только для сведения: сканирование библиотеки импортирует этот элемент',
     },
     zh: {
         // Post-Download Management
@@ -4056,6 +4081,9 @@ export const translations = {
         biosTitle: 'BIOS 文件',
         biosPathDesc: '将各核心所需的 BIOS 文件（例如 PS1 的 scph1001.bin、saturn_bios.bin）放入此文件夹。游戏需要时，RetroArr 会将它们提供给 EmulatorJS。',
         biosPath: 'BIOS 文件夹',
+        missingBiosTitle: '缺少 BIOS 文件',
+        missingBiosBody: '没有此文件，游戏无法在浏览器中启动。请将其复制到 BIOS 文件夹，然后再次点击 Play。',
+        missingBiosRegion: '缺少以下文件时，游戏无法在浏览器中启动。需要与游戏区域对应的那一个（U = 美国，E = 欧洲，J = 日本）。请将其复制到 BIOS 文件夹，然后再次点击 Play。',
         trashTitle: '回收站',
         trashPathDesc: '删除的游戏文件会先移到这里，以便恢复。将保留时间设为 0 时，条目会一直保留，直到你手动清空回收站。',
         trashPath: '回收站文件夹',
@@ -4312,6 +4340,8 @@ export const translations = {
         uninstall: '卸载',
         uninstallerLaunched: '卸载程序已启动',
         versionAndChangelog: '版本与更新日志',
+        resortBiosHint: '仅供提示：BIOS 文件不会被导入，请手动移动',
+        resortOrphanHint: '仅供提示：扫描游戏库时会将其导入',
     },
     ja: {
         // Post-Download Management
@@ -4771,6 +4801,9 @@ export const translations = {
         biosTitle: 'BIOS ファイル',
         biosPathDesc: 'コアごとに必要な BIOS ファイル（例: PS1 用の scph1001.bin、saturn_bios.bin）をこのフォルダに置いてください。ゲームが必要とするときに RetroArr が EmulatorJS に提供します。',
         biosPath: 'BIOS フォルダ',
+        missingBiosTitle: 'BIOS ファイルがありません',
+        missingBiosBody: 'このファイルがないと、ゲームはブラウザで起動しません。BIOS フォルダにコピーして、もう一度 Play を押してください。',
+        missingBiosRegion: '次のファイルのうち、ゲームの地域に合うもの（U = 米国、E = 欧州、J = 日本）がないと、ゲームはブラウザで起動しません。BIOS フォルダにコピーして、もう一度 Play を押してください。',
         trashTitle: 'ゴミ箱',
         trashPathDesc: '削除したゲームファイルは、復元できるようにまずここへ移動されます。保持期間を 0 にすると、ゴミ箱を手動で空にするまで項目が残ります。',
         trashPath: 'ゴミ箱フォルダ',
@@ -5026,6 +5059,8 @@ export const translations = {
         uninstall: 'アンインストール',
         uninstallerLaunched: 'アンインストーラーを起動しました',
         versionAndChangelog: 'バージョンと変更履歴',
+        resortBiosHint: 'お知らせのみ：BIOS ファイルは取り込まれません。手動で移動してください',
+        resortOrphanHint: 'お知らせのみ：ライブラリをスキャンすると取り込まれます',
     },
 } as const;
 

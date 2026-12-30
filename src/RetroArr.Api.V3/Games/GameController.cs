@@ -200,8 +200,10 @@ namespace RetroArr.Api.V3.Games
             return Ok(new { deleted });
         }
 
-        // setup.exe, GOG's setup_game_1.0_(123).exe, install*.exe, GameSetup.exe
-        private static readonly Regex _installerExe = new(@"^(setup|install).*\.exe$|(setup|install)\.exe$", RegexOptions.IgnoreCase);
+        // setup.exe, GOG's setup_game_1.0_(123).exe, install*.exe, GameSetup.exe, any .msi
+        private static readonly Regex _installerExe = new(@"^(setup|install).*\.exe$|(setup|install)\.exe$|\.msi$", RegexOptions.IgnoreCase);
+
+        private static bool IsMsi(string path) => path.EndsWith(".msi", StringComparison.OrdinalIgnoreCase);
 
         [HttpGet("{id}")]
         public async Task<ActionResult<Game>> GetById(int id, [FromQuery] string? lang = null)
@@ -605,7 +607,7 @@ namespace RetroArr.Api.V3.Games
                 if (planned == null)
                 {
                     _logger.Error($"[Delete] REFUSED to delete {game.Path}: it is a library or platform folder or holds other library entries.");
-                    return Refused(game, others);
+                    return await RefusedAsync(game, others);
                 }
 
                 // A picked folder goes as it is or nothing happens, never something else in its place
@@ -710,20 +712,29 @@ namespace RetroArr.Api.V3.Games
 
             var others = (await _repository.GetPathRowsAsync()).Where(g => g.Id != id).ToList();
             var paths = string.IsNullOrEmpty(game.Path) ? new List<string>() : PathsToTrash(game, null, others);
-            return Ok(new { paths, refused = paths == null ? RefusedMessage(game) : null, downloads = await DownloadsOfAsync(game, others) });
+            return Ok(new { paths, refused = paths == null ? await RefusedMessageAsync(game, InTheWay(game, others)) : null, downloads = await DownloadsOfAsync(game, others) });
         }
 
-        private static string RefusedMessage(Game game) =>
-            $"Refusing to delete '{game.Path}' - it is a library or platform folder or contains other games in the library. Fix the game's path or remove the game without deleting files.";
-
-        private ActionResult Refused(Game game, List<GamePathRow> others)
+        // The other entries whose path or main file lies at the game's path or below it
+        private List<int> InTheWay(Game game, List<GamePathRow> others)
         {
             var places = Places(game.Path!);
-            return Conflict(new
-            {
-                message = RefusedMessage(game),
-                otherGameIds = Held(others).Where(h => places.Any(p => IsSubPath(h.Path, p))).Select(h => h.Id).Distinct().Take(5).ToList(),
-            });
+            return Held(others).Where(h => places.Any(p => IsSubPath(h.Path, p))).Select(h => h.Id).Distinct().ToList();
+        }
+
+        private async Task<string> RefusedMessageAsync(Game game, List<int> inTheWay)
+        {
+            var names = new List<string>();
+            foreach (var id in inTheWay.Take(5)) names.Add($"\"{(await _repository.GetByIdAsync(id))?.Title}\"");
+            var why = names.Count == 0 ? "it is a library, platform or system folder"
+                : string.Join(", ", names) + (inTheWay.Count > 5 ? $" and {inTheWay.Count - 5} more" : "") + (inTheWay.Count == 1 ? " also uses" : " also use") + " files in this folder";
+            return $"Refusing to delete '{game.Path}' - {why}. Fix the game's path or remove the game without deleting files.";
+        }
+
+        private async Task<ActionResult> RefusedAsync(Game game, List<GamePathRow> others)
+        {
+            var inTheWay = InTheWay(game, others);
+            return Conflict(new { message = await RefusedMessageAsync(game, inTheWay), otherGameIds = inTheWay.Take(5).ToList() });
         }
 
         // The downloads a game came from: where its grabs were imported from, else a folder in the download folder
@@ -971,7 +982,7 @@ namespace RetroArr.Api.V3.Games
                 .SelectMany(p => FileSetResolver.Resolve(p!, listings).AllFiles.Prepend(p!))
                 .SelectMany(Places)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var set = FileSetResolver.Resolve(file);
+            var set = FileSetResolver.Resolve(file, listings);
             return set.CompanionFiles.Where(f => !_playerFiles.IsMatch(Path.GetExtension(f))).Prepend(set.PrimaryFile)
                 .Select(f => Path.GetFullPath(f))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -995,7 +1006,7 @@ namespace RetroArr.Api.V3.Games
             if (!string.IsNullOrEmpty(uninstaller))
             {
                 // Reuse LaunchInstaller logic but for uninstaller
-                return LaunchInstaller(uninstaller);
+                return LaunchInstaller(uninstaller, game.PreferredRunner);
             }
 
             return NotFound("No uninstaller found.");
@@ -1077,14 +1088,14 @@ namespace RetroArr.Api.V3.Games
             if (!string.IsNullOrEmpty(game.InstallPath) && System.IO.File.Exists(game.InstallPath))
             {
                 _logger.Info($"[Install] Using Manual Installer Override: {game.InstallPath}");
-                return LaunchInstaller(game.InstallPath, game);
+                return LaunchInstaller(game.InstallPath, game.PreferredRunner, game);
             }
 
             // Common Installer Discovery (Fuzzy + Depth 1)
             var installerPath = FindInstaller(targetPath, game.Title);
             if (installerPath != null)
             {
-                return LaunchInstaller(installerPath, game);
+                return LaunchInstaller(installerPath, game.PreferredRunner, game);
             }
 
             return BadRequest($"No valid installer found in: {targetPath}");
@@ -1115,12 +1126,12 @@ namespace RetroArr.Api.V3.Games
             }
         }
 
-        private string? FindInstaller(string rootPath, string? gameTitleHint = null)
+        public static string? FindInstaller(string rootPath, string? gameTitleHint = null)
         {
             if (string.IsNullOrEmpty(rootPath)) return null;
 
-            // 1. If path is already an .exe, use it
-            if (System.IO.File.Exists(rootPath) && System.IO.Path.GetExtension(rootPath).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+            // 1. If path is already an .exe or .msi, use it
+            if (System.IO.File.Exists(rootPath) && (IsMsi(rootPath) || System.IO.Path.GetExtension(rootPath).Equals(".exe", StringComparison.OrdinalIgnoreCase)))
             {
                 return rootPath;
             }
@@ -1132,17 +1143,27 @@ namespace RetroArr.Api.V3.Games
                 {
                     var patterns = new[] { "setup*.exe", "install*.exe", "installer.exe", "game.exe" };
                     var candidates = new List<string>();
+                    var anyCase = new System.IO.EnumerationOptions { MatchCasing = System.IO.MatchCasing.CaseInsensitive };
 
                     // Depth 0: Root
                     foreach (var pattern in patterns)
-                        candidates.AddRange(System.IO.Directory.GetFiles(rootPath, pattern, System.IO.SearchOption.TopDirectoryOnly));
+                        candidates.AddRange(System.IO.Directory.GetFiles(rootPath, pattern, anyCase));
 
                     // Depth 1: Immediate subdirs
                     var subDirs = System.IO.Directory.GetDirectories(rootPath);
                     foreach (var subDir in subDirs)
                     {
                         foreach (var pattern in patterns)
-                            candidates.AddRange(System.IO.Directory.GetFiles(subDir, pattern, System.IO.SearchOption.TopDirectoryOnly));
+                            candidates.AddRange(System.IO.Directory.GetFiles(subDir, pattern, anyCase));
+                    }
+
+                    // An .msi beside an .exe comes with the game (PhysX.msi), it is the installer only without one
+                    if (!candidates.Any())
+                    {
+                        var files = subDirs.Prepend(rootPath).SelectMany(d => System.IO.Directory.GetFiles(d))
+                            .Where(f => !System.IO.Path.GetFileName(f).StartsWith('.') && (IsMsi(f) || f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                                && !MediaScannerService.IsBlacklistedFile(System.IO.Path.GetFileName(f), isExternal: false)).ToList();
+                        if (files.All(IsMsi)) candidates = files;
                     }
 
                     if (!candidates.Any()) return null;
@@ -1175,11 +1196,11 @@ namespace RetroArr.Api.V3.Games
 
 
 
-        private ActionResult LaunchInstaller(string path, Game? installing = null)
+        private ActionResult LaunchInstaller(string path, string? runner, Game? installing = null)
         {
             try 
             {
-                var startInfo = InstallerStartInfo(path);
+                var startInfo = InstallerStartInfo(path, RuntimeInformation.IsOSPlatform(OSPlatform.Windows), runner);
                 _logger.Info($"[Install] Starting {startInfo.FileName} for: {path}");
                 System.Diagnostics.Process.Start(startInfo);
                 if (installing != null) _webhooks?.PostGame(WebhookEvents.OnGameInstalled, installing);
@@ -1193,19 +1214,19 @@ namespace RetroArr.Api.V3.Games
         }
 
         // The path goes over as one argument, never through a command line: a file name may hold quotes
-        public static System.Diagnostics.ProcessStartInfo InstallerStartInfo(string path)
+        public static System.Diagnostics.ProcessStartInfo InstallerStartInfo(string path, bool windows, string? runner)
         {
             var startInfo = new System.Diagnostics.ProcessStartInfo { WorkingDirectory = System.IO.Path.GetDirectoryName(path) };
 
             // GOG / Inno Setup Detection
             var fileName = System.IO.Path.GetFileName(path).ToLower();
-            var isGog = fileName.StartsWith("setup_") || fileName.StartsWith("setup.exe");
+            var isGog = fileName.EndsWith(".exe") && (fileName.StartsWith("setup_") || fileName.StartsWith("setup.exe"));
             var silentArgs = isGog ? new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" } : Array.Empty<string>();
 
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            if (windows)
             {
                 startInfo.FileName = path;
-                startInfo.UseShellExecute = true; // Use shell for .exe on Windows
+                startInfo.UseShellExecute = true; // Use shell for .exe on Windows, it opens an .msi with msiexec
                 foreach (var arg in silentArgs) startInfo.ArgumentList.Add(arg);
             }
             else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
@@ -1221,11 +1242,9 @@ namespace RetroArr.Api.V3.Games
             }
             else
             {
-                // Linux/Docker -> Try Wine
-                startInfo.FileName = "wine";
-                startInfo.ArgumentList.Add(path);
+                // Linux/Docker -> as the game itself starts, with Proton or Wine
+                NativeLaunchStrategy.ConfigureLinuxLaunch(startInfo, path, runner);
                 foreach (var arg in silentArgs) startInfo.ArgumentList.Add(arg);
-                startInfo.UseShellExecute = false;
             }
             return startInfo;
         }
@@ -1242,11 +1261,11 @@ namespace RetroArr.Api.V3.Games
         {
             if (string.IsNullOrEmpty(path)) return false;
 
-            // 1. Handle file directly (Archive or ISO or EXE)
+            // 1. Handle file directly (Archive or ISO or EXE or MSI)
             if (System.IO.File.Exists(path))
             {
                 var ext = System.IO.Path.GetExtension(path).ToLower();
-                if (ext == ".exe" || ext == ".iso") return true;
+                if (ext == ".exe" || ext == ".msi" || ext == ".iso") return true;
                 if (_archiveService.IsArchive(path)) return true;
                 return false;
             }

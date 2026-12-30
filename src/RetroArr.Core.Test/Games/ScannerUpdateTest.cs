@@ -1735,6 +1735,7 @@ namespace RetroArr.Core.Test.Games
             var announced = 0;
             scanner.OnBatchFinished += () => announced++;
 
+            scanner.BatchDelay = TimeSpan.FromSeconds(30);
             var watch = Stopwatch.StartNew();
             await scanner.DiscoverOnlyAsync();
             watch.Stop();
@@ -1742,7 +1743,7 @@ namespace RetroArr.Core.Test.Games
             Assert.That((await discoveries.GetAllAsync()).Select(d => d.Path), Is.EquivalentTo(expected));
             Assert.That(expected.Select(Path.GetFileName), Is.SupersetOf(new[] { "Alpha.cue", "Delta.m3u", "ECHO.CUE", "Hotel.chd", "Foxtrot (USA).chd", "Foxtrot (Europe).chd" }));
             Assert.That(expected, Has.Count.EqualTo(108));
-            Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)), "waited between batches that asked no metadata provider");
+            Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(30)), "waited between batches that asked no metadata provider");
             Assert.That(announced, Is.Zero, "a discovery scan announced a change of the library");
         }
 
@@ -1761,6 +1762,7 @@ namespace RetroArr.Core.Test.Games
             var announced = 0;
             scanner.OnBatchFinished += () => announced++;
 
+            scanner.BatchDelay = TimeSpan.FromSeconds(30);
             var watch = Stopwatch.StartNew();
             await scanner.ScanAsync();
             watch.Stop();
@@ -1769,7 +1771,7 @@ namespace RetroArr.Core.Test.Games
             Assert.That(GameFiles(7), Is.EqualTo(new[] { "Single 007.chd" }));
             Assert.That(GameFiles(101), Is.EquivalentTo(new[] { "Single 101.iso", "Single 101.mds" }), "a disc past the first batch kept its companion");
             Assert.That(igdb.Searches, Is.Zero);
-            Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)), "waited between batches that asked no metadata provider");
+            Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(30)), "waited between batches that asked no metadata provider");
             Assert.That(announced, Is.Zero);
 
             Put(psx, "New Game.chd");
@@ -1931,6 +1933,594 @@ namespace RetroArr.Core.Test.Games
                     Assert.That(titled[title].Where(Matches), Is.EqualTo(games.Where(Matches)), $"'{title}' on {platform}");
                 }
             }
+        }
+
+        // ---- Archives ----
+
+        private static int IdOf(string platform) => PlatformDefinitions.AllPlatforms.First(p => p.MatchesFolderName(platform)).Id;
+
+        // Larger than the files Put writes: its size must not make it the game
+        private static string PutArchive(string folder, string name)
+        {
+            var path = Put(folder, name);
+            File.WriteAllBytes(path, new byte[1000]);
+            return path;
+        }
+
+        [TestCase(".zip")]
+        [TestCase(".7z")]
+        public async Task LoneArchive_IsFoundOnEveryPlatform(string extension)
+        {
+            var platforms = PlatformDefinitions.AllPlatforms.Where(p => p.Id != PlatformDefinitions.UnknownPlatformId).ToList();
+            var files = platforms.Select(p => Put(Folder(p.FolderName), "Okami" + extension)).ToHashSet();
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(Rows().Select(g => g.ExecutablePath), Is.EquivalentTo(files));
+        }
+
+        [Test]
+        public async Task FolderOfArchives_IsAGameForEach()
+        {
+            var files = new[] { "Metroid Prime", "Pikmin", "Wind Waker", "Luigis Mansion", "F-Zero GX", "Melee", "Sunshine" }
+                .Select(name => Put(Folder("gamecube"), name + ".7z")).ToList();
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(Rows().Select(g => g.Path), Is.EquivalentTo(files));
+        }
+
+        [TestCase("ps2")]
+        [TestCase("gamecube")]
+        [TestCase("psx")]
+        public async Task ArchiveBesideItsImage_TheImageIsTheGame(string platform)
+        {
+            var folder = Folder(platform);
+            PutArchive(folder, "Okami.7z");
+            var iso = Put(folder, "Okami.iso");
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            var row = Rows().Single();
+            Assert.That((row.Path, row.ExecutablePath), Is.EqualTo((iso, iso)));
+            Assert.That(GameFiles(row.Id), Is.EquivalentTo(new[] { "Okami.iso", "Okami.7z" }));
+        }
+
+        [TestCase("ps2", "gow2.iso", "gow2.7z")]
+        [TestCase("psx", "gow2.7z", "gow2.iso")]
+        public async Task ArchiveBesideTheImage_ARenamedGameWithEither_StaysOneGame(string platform, string inLibrary, string added)
+        {
+            var folder = Folder(platform);
+            var path = Put(folder, inLibrary);
+            Put(folder, added);
+            await Seed(new Game { Id = 1, Title = "God of War II", PlatformId = IdOf(platform), Path = path, ExecutablePath = path, Status = GameStatus.Downloaded });
+            var igdb = new FakeIgdb();
+
+            await Scanner(igdb).ScanAsync();
+
+            var row = Rows().Single();
+            Assert.That((row.Title, row.Path, row.Status), Is.EqualTo(("God of War II", path, GameStatus.Downloaded)));
+            Assert.That(igdb.Searches, Is.Zero, "a file of the game was looked up as a game of its own");
+        }
+
+        [TestCase("wiiu", "code/game.rpx", "backup.zip")]
+        [TestCase("wiiu", "code/game.rpx", "code/res.7z")]
+        [TestCase("actionmax", "game.singedata", "video.zip")]
+        [TestCase("ps4", "eboot.bin", "mods.zip")]
+        [TestCase("ps4", "eboot.bin", "My Game.zip")]
+        [TestCase("windows", "game.exe", "My Game.zip")]
+        public async Task FolderGame_ArchiveInIt_IsNotItsMainFile(string platform, string main, string archive)
+        {
+            var folder = Folder(platform, "My Game");
+            PutArchive(folder, archive);
+            var exe = Put(folder, main);
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            var row = Rows().Single();
+            Assert.That((row.Path, row.ExecutablePath), Is.EqualTo((folder, Path.GetFullPath(exe))));
+        }
+
+        [TestCase("ps4")]
+        [TestCase("ports")]
+        public async Task FolderGame_NothingElseToStart_ItsArchiveIsTheMainFile(string platform)
+        {
+            var folder = Folder(platform, "My Game");
+            var archive = PutArchive(folder, "game.zip");
+            Put(folder, "LICENSE");
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(Rows().Single().ExecutablePath, Is.EqualTo(archive));
+        }
+
+        [TestCase("Ico", "Ico.iso", "Manual.zip", "widescreen.7z")]
+        [TestCase("Ico (USA) [SCUS-97113]", "Ico (USA) (Disc 1).iso", "Ico (USA) (Disc 2).iso", "Manual.zip")]
+        public async Task ArchivesInAGamesOwnFolder_AreExtras(string name, params string[] files)
+        {
+            var folder = Folder("ps2", name);
+            foreach (var file in files) Put(folder, file);
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            var row = Rows().Single();
+            Assert.That((row.Title, row.Path), Is.EqualTo(("Ico", Path.Combine(folder, files[0]))));
+        }
+
+        // A platform folder, a folder of many games, one of several images and one with another release of its game
+        [TestCase("ps2", "Ico.iso", "Okami.zip")]
+        [TestCase("lynx", "Lynx.lnx", "Rampage.zip")]
+        [TestCase("ps2/A-M", "Ico.iso", "Okami.zip")]
+        [TestCase("ps2/Ico", "Ico.iso", "Okami.iso", "Rez.zip")]
+        [TestCase("ps2/Ico", "Ico (USA).iso", "Ico (Europe).zip")]
+        [TestCase("ps2/Ico", "Manual.zip", "Okami.zip")]
+        public async Task ArchivesInAFolderOfSeveralGames_AreGames(string folder, params string[] files)
+        {
+            var paths = files.Select(f => Put(Folder(folder), f)).ToList();
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(Rows().Select(g => g.Path), Is.EquivalentTo(paths));
+        }
+
+        [TestCase("bios")]
+        [TestCase("firmware")]
+        [TestCase("saves")]
+        [TestCase("savestates")]
+        [TestCase("states")]
+        [TestCase("cheats")]
+        [TestCase("Textures")]
+        public async Task FolderWithoutGames_AddsNone_AndKeepsTheOnesInTheLibrary(string name)
+        {
+            var known = Put(Folder("ps2", name), "Okami.zip");
+            Put(Folder("ps2", name), "Pack.zip");
+            var hack = Put(Folder("ps2", "mods"), "Ico Undub.zip");
+            await Seed(new Game { Id = 1, Title = "Okami", PlatformId = IdOf("ps2"), Path = known, ExecutablePath = known, Status = GameStatus.Downloaded });
+
+            await Scanner(new FakeIgdb(), merges: true).ScanAsync();
+
+            Assert.That(Rows().Select(g => (g.Path, g.Status, g.MissingSince)), Is.EquivalentTo(new[]
+            {
+                (known, GameStatus.Downloaded, (DateTime?)null),
+                (hack, GameStatus.Downloaded, null)
+            }));
+        }
+
+        // ---- .msi installers ----
+
+        // The other files are larger
+        [TestCase("windows", "Hades/setup_game.msi", true)]
+        [TestCase("windows", "Hades/hades.msi", true, "Hades/PhysX.msi", "Hades/hades.zip")]
+        [TestCase("windows", "Hades/play.exe", false, "Hades/PhysX.msi", "Hades/Hades.msi")]
+        [TestCase("windows", "Hades/setup.exe", true, "Hades/Hades.msi")]
+        [TestCase("windows", "Hades.msi", true, "PhysX.msi", "Hades.zip")]
+        [TestCase("windows", "hades.exe", false, "Hades.msi")]
+        [TestCase("", "Hades/game.msi", true)]
+        [TestCase("", "Hades/play.exe", false, "Hades/Hades.msi")]
+        [TestCase("", "Hades.msi", true)]
+        public async Task Msi_IsAnInstaller_AndNoMainFileBesideAnExe(string platform, string file, bool installer, params string[] others)
+        {
+            var exe = Put(Folder(platform), file);
+            foreach (var other in others) PutArchive(Folder(platform), other);
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            var row = Rows().Single();
+            Assert.That((row.Title.ToLowerInvariant(), row.ExecutablePath, row.Status == GameStatus.InstallerDetected), Is.EqualTo(("hades", exe, installer)));
+        }
+
+        // ---- Playlists, loose files and containers ----
+
+        [TestCase("3do")]
+        [TestCase("amigacd32")]
+        [TestCase("pcenginecd")]
+        [TestCase("neogeocd")]
+        [TestCase("jaguarcd")]
+        [TestCase("cdi")]
+        [TestCase("pcfx")]
+        public async Task DiscsWithAPlaylist_ThePlaylistIsTheGame(string platform)
+        {
+            var folder = Folder(platform);
+            Put(folder, "Ys (Disc 1).chd");
+            Put(folder, "Ys (Disc 2).chd");
+            var m3u = Path.Combine(folder, "Ys.m3u");
+            File.WriteAllText(m3u, "Ys (Disc 1).chd\nYs (Disc 2).chd\n");
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            var row = Rows().Single();
+            Assert.That((row.Path, row.ExecutablePath), Is.EqualTo((m3u, m3u)));
+        }
+
+        // Found by its first disc while the platform took no playlist, and named by the lookup since
+        [Test]
+        public async Task DiscsWithAPlaylist_AGameOnTheFirstDisc_StaysOneGame()
+        {
+            var folder = Folder("pcenginecd");
+            var disc = Put(folder, "Ys (Disc 1).chd");
+            Put(folder, "Ys (Disc 2).chd");
+            File.WriteAllText(Path.Combine(folder, "Ys.m3u"), "Ys (Disc 1).chd\nYs (Disc 2).chd\n");
+            await Seed(new Game { Id = 1, Title = "Ys Book I & II", PlatformId = IdOf("pcenginecd"), Path = disc, ExecutablePath = disc, Status = GameStatus.Downloaded });
+            var igdb = new FakeIgdb();
+
+            await Scanner(igdb).ScanAsync();
+
+            Assert.That(Rows().Select(g => (g.Id, g.Title)), Is.EqualTo(new[] { (1, "Ys Book I & II") }));
+            Assert.That(igdb.Searches, Is.Zero);
+        }
+
+        [Test]
+        public async Task LibraryRootWithoutPlatforms_DataAndDocumentsAreNoGames()
+        {
+            var games = new[] { "Okami.iso", "Sonic.md", "hades.sh" }.Select(f => Put(_lib, f)).ToList();
+            foreach (var file in new[] { "package.json", "list.lst", "save.dat", "intro.wav", "README.md", "CHANGELOG.md", "LICENSE.md", "CONTRIBUTING.md" })
+                Put(_lib, file);
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(Rows().Select(g => g.Path), Is.EquivalentTo(games));
+        }
+
+        [TestCase("Zelda.3dsx")]
+        [TestCase("Zelda.z3dsx")]
+        [TestCase("Zelda.zcci")]
+        [TestCase("Zelda.zcxi")]
+        [TestCase("Zelda.zcia")]
+        [TestCase("Zelda.bcci")]
+        [TestCase("Zelda.bcxi")]
+        [TestCase("Zelda.bcia")]
+        [TestCase("Zelda.3ds", "Zelda.zcci")]
+        [TestCase("Zelda.cia", "Zelda.bcia")]
+        public async Task N3dsFormats_AreOneGame(params string[] files)
+        {
+            foreach (var file in files) Put(Folder("3ds"), file);
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            var row = Rows().Single();
+            Assert.That((row.Title, row.PlatformId), Is.EqualTo(("Zelda", IdOf("3ds"))));
+        }
+
+        // .bin is junk on a PC and a ROM here
+        [Test]
+        public async Task UpdateInAFormatOfThePlatform_IsLinked()
+        {
+            var megadrive = Folder("megadrive");
+            Put(megadrive, "Sonic.bin");
+            Put(megadrive, "Updates/Sonic Update.bin");
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(GameFiles(Rows().Single().Id), Is.EquivalentTo(new[] { "Sonic.bin", "Updates/Sonic Update.bin" }));
+        }
+
+        [Test]
+        public async Task Ps4Package_IsAGame_ButNotTheMainFileOfADump()
+        {
+            var package = Put(Folder("ps4"), "Gravity Rush.pkg");
+            var dumps = new List<string>();
+            foreach (var (name, extra) in new[] { ("Bloodborne", "update.pkg"), ("Knack", "Knack.pkg") })
+            {
+                PutArchive(Folder("ps4", name), extra);
+                dumps.Add(Put(Folder("ps4", name), "eboot.bin"));
+            }
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(Rows().Select(g => g.ExecutablePath), Is.EquivalentTo(dumps.Append(package)));
+        }
+
+        [TestCase("windows", "Foo Game.zip", "Bar Game.zip")]
+        [TestCase("macintosh", "Foo.dmg", "Bar.dmg")]
+        [TestCase("", "Foo.zip", "Bar.zip")]
+        public async Task LooseFilesInASharedFolder_AreAGameEach(string platform, params string[] files)
+        {
+            var paths = files.Select(f => Put(Folder(platform), f)).ToList();
+            var scanner = Scanner(new FakeIgdb());
+
+            await scanner.ScanAsync();
+            await scanner.ScanAsync();
+
+            Assert.That(Rows().Select(g => (g.Title, g.Path)), Is.EquivalentTo(new[] { ("Foo", paths[0]), ("Bar", paths[1]) }));
+        }
+
+        [TestCase("setup", "setup.exe", "setup-1.bin", "setup-2.bin")]
+        [TestCase("hades 1 38", "setup_hades_1.38.exe", "setup_hades_1.38-1.bin")]
+        [TestCase("Hades", "Install Hades.part1.rar", "Install Hades.part2.rar", "Install Hades.part10.rar")]
+        public async Task LooseSplitInstaller_IsOneGameWithItsParts(string title, params string[] files)
+        {
+            foreach (var file in files) Put(Folder("windows"), file);
+            var other = Put(Folder("windows"), "Celeste.zip");
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            var rows = Rows();
+            Assert.That(rows.Select(g => g.Path), Is.EquivalentTo(new[] { Path.Combine(_lib, "windows", files[0]), other }));
+            var row = rows.Single(g => g.Path != other);
+            Assert.That((row.Title, row.Status), Is.EqualTo((title, GameStatus.InstallerDetected)));
+            Assert.That(GameFiles(row.Id), Is.EquivalentTo(files));
+        }
+
+        // What older versions made of loose files: one game with the whole folder for its path, which runs one of them
+        [TestCase("windows", "windows", "Foo")]
+        [TestCase("windows", "Foo Deluxe", "Foo Deluxe")]
+        [TestCase("ps4/downloads", "downloads", "Foo")]
+        [TestCase("ps4/downloads", "Foo Deluxe", "Foo Deluxe")]
+        public async Task LooseFilesMergedIntoOneGame_ItKeepsTheFileItRuns_TheOthersAreFound(string shared, string title, string expected)
+        {
+            var folder = Folder(shared);
+            var foo = Put(folder, "Foo.zip");
+            var bar = Put(folder, "Bar.zip");
+            await Seed(new Game { Id = 1, Title = title, PlatformId = IdOf(shared.Split('/')[0]), Path = folder, ExecutablePath = foo, Status = GameStatus.Downloaded, Monitored = true });
+            var scanner = Scanner(new FakeIgdb(), merges: true);
+
+            await scanner.ScanAsync();
+            await scanner.ScanAsync();
+
+            Assert.That(Rows().Select(g => (g.Title, g.Path, g.Monitored)), Is.EquivalentTo(new[] { (expected, foo, true), ("Bar", bar, false) }));
+            Assert.That(GameFiles(1), Is.EqualTo(new[] { "Foo.zip" }));
+        }
+
+        // Paths below the library, and the files linked to each game
+        private List<(int Id, string Title, string? Path, string? Runs, string Files)> Library()
+        {
+            string? Below(string? path) => path == null ? null : Path.GetRelativePath(_lib, path);
+            return Rows().Select(g => (g.Id, g.Title, Below(g.Path), Below(g.ExecutablePath), string.Join("|", GameFiles(g.Id).Order(StringComparer.Ordinal)))).ToList();
+        }
+
+        // Of a whole Steam library too. It runs nothing, or what the scan does not take for a game's.
+        [TestCase(null)]
+        [TestCase("workshop/tool.exe")]
+        [TestCase("DLC/extra.exe")]
+        [TestCase("common/Gone/gone.exe")]
+        [TestCase("common/Portal/unins000.exe")]
+        [TestCase("libraryfolders.vdf")]
+        public async Task ContainerMergedIntoOneGame_ItBecomesAGameInIt(string? runs)
+        {
+            var steam = Folder("steam", "steamapps");
+            foreach (var file in new[] { "libraryfolders.vdf", "workshop/tool.exe", "DLC/extra.exe", "common/Half-Life/hl.exe", "common/Portal/portal.exe", "common/Portal/unins000.exe" }) Put(steam, file);
+            await Seed(new Game { Id = 1, Title = "steamapps", PlatformId = IdOf("steam"), Path = steam, ExecutablePath = runs == null ? null : Path.Combine(steam, runs), Status = GameStatus.InstallerDetected, Monitored = true });
+            var scanner = Scanner(new FakeIgdb());
+
+            await scanner.ScanAsync();
+            var library = Library();
+            await scanner.ScanAsync();
+
+            Assert.That(library.Select(g => (g.Title, g.Path, g.Runs, g.Files)), Is.EquivalentTo(new[]
+            {
+                ("Half Life", "steam/steamapps/common/Half-Life", "steam/steamapps/common/Half-Life/hl.exe", "hl.exe"),
+                ("Portal", "steam/steamapps/common/Portal", "steam/steamapps/common/Portal/portal.exe", "portal.exe|unins000.exe")
+            }));
+            Assert.That(Library(), Is.EqualTo(library));
+            Assert.That((Row(1).Status, Row(1).Monitored), Is.EqualTo((GameStatus.Downloaded, true)));
+        }
+
+        // The game with the file it runs is that game, whichever is found first, and keeps running it
+        [TestCase("windows", "Zed/zed.exe", "Zed", "windows/Zed")]
+        [TestCase("windows", "Zed/data/editor.exe", "Zed", "windows/Zed")]
+        [TestCase("Zed", "Zed/data/editor.exe", "Zed", "windows/Zed")]
+        [TestCase("Zed Deluxe", "Zed/data/editor.exe", "Zed Deluxe", "windows/Zed")]
+        [TestCase("windows", "Loose.zip", "Loose", "windows/Loose.zip")]
+        [TestCase("Loose", "Loose.zip", "Loose", "windows/Loose.zip")]
+        public async Task PlatformFolderMergedIntoOneGame_ItIsTheGameItRuns(string title, string runs, string expected, string path)
+        {
+            var windows = Folder("windows");
+            foreach (var file in new[] { "Another/another.exe", "Zed/zed.exe", "Zed/data/editor.exe", "Loose.zip" }) Put(windows, file);
+            await Seed(new Game { Id = 1, Title = title, PlatformId = IdOf("windows"), Path = windows, ExecutablePath = Path.Combine(windows, runs), Status = GameStatus.Downloaded });
+            var scanner = Scanner(new FakeIgdb("Zed", 9));
+
+            await scanner.ScanAsync();
+            var library = Library();
+            await scanner.ScanAsync();
+
+            Assert.That(library.Select(g => (g.Path, g.Files)), Is.EquivalentTo(new[] { ("windows/Another", "another.exe"), ("windows/Zed", "data/editor.exe|zed.exe"), ("windows/Loose.zip", "Loose.zip") }));
+            Assert.That(library.Where(g => g.Id == 1).Select(g => (g.Title, g.Path, g.Runs)), Is.EqualTo(new[] { (expected, path, $"windows/{runs}") }));
+            Assert.That(Library(), Is.EqualTo(library));
+        }
+
+        // It runs a track, a disc of the playlist or the archive beside the ROM: that is one game, not two, and it starts with
+        // the file every scan starts it with
+        [TestCase("psx", "psx", "Solo.bin", "Solo", "Solo.cue", "Solo.bin|Solo.cue")]
+        [TestCase("psx", "Solo", "Solo.bin", "Solo", "Solo.cue", "Solo.bin|Solo.cue")]
+        [TestCase("psx", "My Game", "Solo.bin", "My Game", "Solo.cue", "Solo.bin|Solo.cue")]
+        [TestCase("psx", "psx", "Twin (Disc 1).cue", "Twin", "Twin.m3u", "Twin (Disc 1).bin|Twin (Disc 1).cue|Twin (Disc 2).bin|Twin (Disc 2).cue|Twin.m3u")]
+        [TestCase("psx", "psx", "Twin (Disc 2).bin", "Twin", "Twin.m3u", "Twin (Disc 1).bin|Twin (Disc 1).cue|Twin (Disc 2).bin|Twin (Disc 2).cue|Twin.m3u")]
+        [TestCase("nes", "nes", "Solo.zip", "Solo", "Solo.nes", "Solo.nes")]
+        [TestCase("nes", "Solo", "Solo.zip", "Solo", "Solo.nes", "Solo.nes")]
+        public async Task PlatformFolderMergedIntoOneGame_ItRunsAFileOfTheGamesSet(string platform, string title, string runs, string expected, string path, string files)
+        {
+            var folder = Folder(platform);
+            foreach (var file in files.Split('|').Append(runs)) Put(folder, file);
+            foreach (var cue in Directory.GetFiles(folder, "*.cue")) File.WriteAllText(cue, $"FILE \"{Path.GetFileNameWithoutExtension(cue)}.bin\" BINARY\n");
+            if (path.EndsWith(".m3u")) File.WriteAllText(Path.Combine(folder, path), "Twin (Disc 1).cue\nTwin (Disc 2).cue\n");
+            Put(folder, "Another.zip");
+            await Seed(new Game { Id = 1, Title = title, PlatformId = IdOf(platform), Path = folder, ExecutablePath = Path.Combine(folder, runs), Status = GameStatus.Downloaded });
+            var scanner = Scanner(new FakeIgdb());
+
+            await scanner.ScanAsync();
+            var library = Library();
+            await scanner.ScanAsync();
+
+            Assert.That(library, Is.EquivalentTo(new[]
+            {
+                (1, expected, $"{platform}/{path}", $"{platform}/{path}", files), (2, "Another", $"{platform}/Another.zip", $"{platform}/Another.zip", "Another.zip")
+            }));
+            Assert.That(Library(), Is.EqualTo(library));
+        }
+
+        // An import from the discovery list brings only the path
+        [Test]
+        public async Task PlatformFolderMergedIntoOneGame_AnImportOfTheDiscItRuns_IsThatGame()
+        {
+            var psx = Folder("psx");
+            var bin = Put(psx, "Solo.bin");
+            var cue = Path.Combine(psx, "Solo.cue");
+            File.WriteAllText(cue, "FILE \"Solo.bin\" BINARY\n");
+            await Seed(new Game { Id = 1, Title = "psx", PlatformId = Ps1, Path = psx, ExecutablePath = bin, Status = GameStatus.Downloaded });
+
+            await Scanner(new FakeIgdb()).ImportDiscoveredAsync(new DiscoveredGame { Title = "Solo", Path = cue, ExecutablePath = cue, PlatformKey = "psx" });
+
+            Assert.That(Library(), Is.EqualTo(new[] { (1, "Solo", "psx/Solo.cue", "psx/Solo.cue", "Solo.bin|Solo.cue") }));
+        }
+
+        [Test]
+        public async Task ContainerMergedIntoOneGame_APlayStationDump_ItIsTheGameItRuns()
+        {
+            var games = Folder("ps4", "games");
+            foreach (var game in new[] { "Astro", "Bloodborne", "Gravity" }) Put(games, game + "/eboot.bin");
+            await Seed(new Game { Id = 1, Title = "games", PlatformId = Ps4, Path = games, ExecutablePath = Path.Combine(games, "Bloodborne", "eboot.bin"), Status = GameStatus.Downloaded });
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(Library().Select(g => (g.Id == 1, g.Path)), Is.EquivalentTo(new[] { (false, "ps4/games/Astro"), (true, "ps4/games/Bloodborne"), (false, "ps4/games/Gravity") }));
+        }
+
+        // The game it runs is in the library already: it becomes another one, or stays and runs nothing
+        [TestCase(true, "Zed/zed.exe")]
+        [TestCase(true, "Game.part1.rar")]
+        [TestCase(false, "Zed/zed.exe")]
+        public async Task PlatformFolderMergedIntoOneGame_ItRunsAGameOfTheLibrary(bool another, string runs)
+        {
+            var windows = Folder("windows");
+            var zed = Put(windows, "Zed/zed.exe");
+            var game = Put(windows, "Game.part1.rar");
+            Put(windows, "Game.part2.rar");
+            if (another) Put(windows, "Another/setup_another.exe");
+            else Put(windows, "notes.txt");
+            await Seed(
+                new Game { Id = 1, Title = "windows", PlatformId = IdOf("windows"), Path = windows, ExecutablePath = Path.Combine(windows, runs), Status = GameStatus.Downloaded },
+                new Game { Id = 2, Title = "Zed", PlatformId = IdOf("windows"), Path = Path.GetDirectoryName(zed), ExecutablePath = zed, Status = GameStatus.Downloaded },
+                new Game { Id = 3, Title = "Game", PlatformId = IdOf("windows"), Path = game, ExecutablePath = game, Status = GameStatus.Downloaded });
+            var scanner = Scanner(new FakeIgdb());
+
+            await scanner.ScanAsync();
+            var library = Library();
+            await scanner.ScanAsync();
+
+            Assert.That(library, Is.EquivalentTo(new[]
+            {
+                another ? (1, "Another", "windows/Another", "windows/Another/setup_another.exe", "setup_another.exe") : (1, "windows", "windows", (string?)null, "notes.txt"),
+                (2, "Zed", "windows/Zed", "windows/Zed/zed.exe", "zed.exe"),
+                (3, "Game", "windows/Game.part1.rar", "windows/Game.part1.rar", "Game.part1.rar|Game.part2.rar")
+            }));
+            Assert.That(Row(1).Status, Is.EqualTo(another ? GameStatus.InstallerDetected : GameStatus.Downloaded));
+            Assert.That(Library(), Is.EqualTo(library));
+        }
+
+        // A title or metadata of its own says it is some game, only not which
+        [TestCase("My Steam Games", null, null, false)]
+        [TestCase("steamapps", 5, null, false)]
+        [TestCase("steamapps", null, "ScreenScraper", false)]
+        [TestCase("steamapps", null, null, true)]
+        public async Task ContainerMergedIntoOneGame_WithATitleOrMetadata_ItStays(string title, int? igdbId, string? source, bool confirmed)
+        {
+            var steam = Folder("steam", "steamapps");
+            foreach (var file in new[] { "libraryfolders.vdf", "common/Half-Life/hl.exe", "common/Half-Life/Updates/patch.exe" }) Put(steam, file);
+            await Seed(new Game
+            {
+                Id = 1, Title = title, PlatformId = IdOf("steam"), Path = steam, IgdbId = igdbId, MetadataSource = source, MetadataConfirmedByUser = confirmed, Status = GameStatus.Downloaded,
+                GameFiles = { new GameFile { RelativePath = "common/Half-Life/hl.exe", FileType = "Main" }, new GameFile { RelativePath = "common/Half-Life/Updates/patch.exe", FileType = "Patch" } }
+            });
+            var scanner = Scanner(new FakeIgdb());
+
+            await scanner.ScanAsync();
+            var library = Library();
+            await scanner.ScanAsync();
+
+            Assert.That(library.Select(g => (g.Title, g.Path, g.Files)), Is.EquivalentTo(new[]
+            {
+                (title, "steam/steamapps", "libraryfolders.vdf"), ("Half Life", "steam/steamapps/common/Half-Life", "Updates/patch.exe|hl.exe")
+            }));
+            Assert.That(Library(), Is.EqualTo(library));
+        }
+
+        // The game found is one of the library by its title or metadata: a lost one gets its path back, one that is there stays
+        [TestCase("Half Life", null, false, "steam/steamapps/common/Half-Life")]
+        [TestCase("Half-Life", 7, false, "steam/steamapps/common/Half-Life")]
+        [TestCase("Half-Life", null, true, "steam/Backup")]
+        public async Task ContainerMergedIntoOneGame_ItIsNoSecondEntryOfAGame(string title, int? igdbId, bool there, string path)
+        {
+            var steam = Folder("steam", "steamapps");
+            Put(steam, "common/Half-Life/hl.exe");
+            if (there) Put(Folder("steam"), "Backup/hl.exe");
+            await Seed(
+                new Game { Id = 1, Title = "steamapps", PlatformId = IdOf("steam"), Path = steam, Status = GameStatus.Downloaded },
+                new Game { Id = 2, Title = title, PlatformId = IdOf("steam"), Path = Path.Combine(_lib, "steam", "Backup"), IgdbId = igdbId, Status = GameStatus.Downloaded });
+            var scanner = Scanner(new FakeIgdb("Half-Life", 7, search: "Half Life"));
+
+            await scanner.ScanAsync();
+            await scanner.ScanAsync();
+
+            Assert.That(Library().Select(g => (g.Id, g.Title, g.Path)), Is.EquivalentTo(new[] { (1, "steamapps", "steam/steamapps"), (2, "Half-Life", path) }));
+        }
+
+        [TestCase("ps4", "downloads/some.release.zip", "downloads/some.release.zip")]
+        [TestCase("ps4", "games/Bloodborne/eboot.bin", "games/Bloodborne")]
+        [TestCase("windows", "Games/Foo/bin/release/foo.exe", "Games/Foo")]
+        [TestCase("windows", "downloads/games/Foo/foo.exe", "downloads/games/Foo")]
+        [TestCase("ps3", "roms/Foo/Foo.iso", "roms/Foo")]
+        public async Task ContainerFolder_IsNoGame_WhatItHoldsIs(string platform, string file, string game)
+        {
+            var exe = Put(Folder(platform), file);
+            var scanner = Scanner(new FakeIgdb());
+
+            await scanner.ScanAsync();
+            await scanner.ScanAsync();
+
+            var row = Rows().Single();
+            Assert.That((row.Path, row.ExecutablePath), Is.EqualTo((Path.Combine(_lib, platform, game), exe)));
+        }
+
+        // Its files are the game's, not games of their own; what lies loose in the container is
+        [TestCase("ps4/games", ".pkg", "app.pkg", "patch.pkg")]
+        [TestCase("ps3/games", ".iso", "disc1.iso", "disc2.iso")]
+        [TestCase("ps4/library/games", ".pkg", "app.pkg", "patch.pkg")]
+        [TestCase("windows/downloads/games", ".zip", "hades.exe", "artbook.zip")]
+        public async Task ContainerFolder_AGameOfSeveralFilesInIt_IsOneGame(string container, string ext, params string[] files)
+        {
+            foreach (var file in files) Put(Folder(container), $"Bloodborne/{file}");
+            var loose = Put(Folder(container), "Loose" + ext);
+            var above = Put(Path.GetDirectoryName(Folder(container))!, "Above" + ext);
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(Rows().Select(g => g.Path), Is.EquivalentTo(new[] { Path.Combine(Folder(container), "Bloodborne"), loose, above }));
+        }
+
+        [Test]
+        public async Task SteamLibrary_ToolsAndDownloads_AreNoGames()
+        {
+            foreach (var name in new[] { "Proton 9.0 (Beta)", "Proton 3.16", "Proton - Experimental", "Proton Hotfix", "SteamLinuxRuntime", "SteamLinuxRuntime_sniper", "Steamworks Shared", "Proton Pulse", "Hades" })
+                Put(Folder("steam"), $"steamapps/common/{name}/start.sh");
+            foreach (var file in new[] { "workshop/content.pak", "libraryfolders.vdf", "appmanifest_1145360.acf" }) Put(Folder("steam", "steamapps"), file);
+            Put(Folder("steam"), "steamapps/downloading/1145360/hades.pak");
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(Rows().Select(g => Path.GetFileName(g.Path)), Is.EquivalentTo(new[] { "Proton Pulse", "Hades" }));
+        }
+
+        [Test]
+        public async Task FolderGame_InALibraryWithoutPlatforms_AnArchiveIsNoMainFile()
+        {
+            PutArchive(_lib, "Foo Deluxe/bar.zip");
+            var exe = Put(_lib, "Foo Deluxe/foo.exe");
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(Rows().Single().ExecutablePath, Is.EqualTo(exe));
+        }
+
+        // Found file by file so far: its folder is no second game
+        [Test]
+        public async Task ContainerFolder_AGameOfTheLibraryInIt_StaysOneGame()
+        {
+            var iso = Put(Folder("ps3"), "roms/Foo/Foo.iso");
+            await Seed(new Game { Id = 1, Title = "Foo Deluxe", PlatformId = Ps3, Path = iso, ExecutablePath = iso, Status = GameStatus.Downloaded });
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(Rows().Select(g => (g.Id, g.Path)), Is.EqualTo(new[] { (1, iso) }));
         }
     }
 }

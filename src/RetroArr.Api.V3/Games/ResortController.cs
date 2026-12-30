@@ -41,7 +41,8 @@ namespace RetroArr.Api.V3.Games
                     i.CurrentPath,
                     i.ExpectedPath,
                     i.CurrentFolder,
-                    proposedAction = i.ProposedAction.ToString()
+                    proposedAction = i.ProposedAction.ToString(),
+                    i.IsBios
                 })
             });
         }
@@ -67,7 +68,8 @@ namespace RetroArr.Api.V3.Games
                     i.CurrentPath,
                     i.ExpectedPath,
                     i.CurrentFolder,
-                    proposedAction = i.ProposedAction.ToString()
+                    proposedAction = i.ProposedAction.ToString(),
+                    i.IsBios
                 })
             });
         }

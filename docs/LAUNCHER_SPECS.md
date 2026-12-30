@@ -95,7 +95,7 @@ All three OS paths are handled by `NativeLaunchStrategy`, which delegates based 
 ### 3.3 Linux
 *   **Target:** Linux Desktop / Steam Deck / Bazzite.
 *   **Logic:**
-    *   Native binary detection (ELF) vs Windows (.exe).
+    *   Native binary detection (ELF) vs Windows (.exe, .msi, .bat, .cmd). An `.msi` runs through `msiexec /i`.
     *   **Runner Resolution Chain:** Per-game `PreferredRunner` field → auto-detect.
     *   **Auto-detect order:** Proton (if Steam installed) → Wine → error.
     *   Proton paths scanned: `~/.steam/steam/steamapps/common/Proton*`, `~/.local/share/Steam/steamapps/common/Proton*`, `~/.steam/root/steamapps/common/Proton*`, `/usr/share/steam/steamapps/common/Proton*`.

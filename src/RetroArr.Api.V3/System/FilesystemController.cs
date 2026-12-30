@@ -95,7 +95,7 @@ namespace RetroArr.Api.V3.IO
 
                 var relevantExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
-                    ".exe", ".iso", ".bin", ".dmg", ".pkg", ".sh", ".bat", ".cmd"
+                    ".exe", ".msi", ".iso", ".bin", ".dmg", ".pkg", ".sh", ".bat", ".cmd"
                 };
 
                 foreach (var file in Directory.GetFiles(normalized))

@@ -58,6 +58,7 @@ namespace RetroArr.Core.Games
         public string ExpectedPath { get; set; } = string.Empty;
         public string CurrentFolder { get; set; } = string.Empty;
         public OperationType ProposedAction { get; set; }
+        public bool IsBios { get; set; }
         public bool Selected { get; set; }
         public List<string> CompanionFiles { get; set; } = new();
     }

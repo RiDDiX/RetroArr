@@ -10,6 +10,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using NUnit.Framework;
 using RetroArr.Api.V3.Games;
+using RetroArr.Api.V3.IO;
 using RetroArr.Core.Configuration;
 using RetroArr.Core.Data;
 using RetroArr.Core.Games;
@@ -98,6 +99,7 @@ namespace RetroArr.Core.Test.Games
         [TestCase("Setup-Game.exe", GameStatus.Downloaded, false)]
         [TestCase("install_game.exe", GameStatus.Downloaded, false)]
         [TestCase("GameSetup.exe", GameStatus.Downloaded, false)]
+        [TestCase("game.msi", GameStatus.Downloaded, false)]
         [TestCase("game.exe", GameStatus.InstallerDetected, false)]
         [TestCase("game.exe", GameStatus.Downloaded, true)]
         public async Task GetById_AnInstaller_CannotBePlayed(string exe, GameStatus status, bool canPlay)
@@ -110,6 +112,41 @@ namespace RetroArr.Core.Test.Games
             var result = await Controller().GetById(1);
 
             Assert.That(Value(((OkObjectResult)result.Result!).Value!, "canPlay"), Is.EqualTo(canPlay));
+        }
+
+        [TestCase("windows/Hades")]
+        [TestCase("windows/Hades/Hades.msi")]
+        public async Task GetById_AnMsi_CanBeInstalled(string path)
+        {
+            var msi = Put(Path.Combine(_lib, "windows", "Hades"), "Hades.msi");
+            Add(new Game { Id = 1, Title = "Hades", PlatformId = Pc, Path = Path.Combine(_lib, path), ExecutablePath = msi, Status = GameStatus.InstallerDetected });
+
+            var game = ((OkObjectResult)(await Controller().GetById(1)).Result!).Value!;
+
+            Assert.That((Value(game, "IsInstallable"), Value(game, "canPlay")), Is.EqualTo(((object?)true, (object?)false)));
+        }
+
+        [TestCase("Hades.msi", "Hades.msi", "vcredist_x64.exe", "PhysX.msi")]
+        [TestCase("Disc/Hades.msi", "Disc/Hades.msi")]
+        [TestCase("setup.exe", "setup.exe", "Hades.msi")]
+        [TestCase("SETUP.EXE", "SETUP.EXE", "Hades.msi")]
+        [TestCase(null, "play.exe", "Redist/Bonus.msi")]
+        [TestCase("Hades.msi", "Hades.msi", "._Hades.msi", "._play.exe")]
+        public void FindInstaller_AnMsi_OnlyWithoutAnExe(string? expected, params string[] files)
+        {
+            foreach (var file in files) Put(Path.GetDirectoryName(Path.Combine(_lib, file))!, Path.GetFileName(file));
+
+            Assert.That(GameController.FindInstaller(_lib, "Hades"), Is.EqualTo(expected == null ? null : Path.Combine(_lib, expected)));
+        }
+
+        [Test]
+        public void FileBrowser_ListsAnMsi()
+        {
+            Put(_lib, "Hades.msi");
+
+            var items = (IEnumerable<FilesystemItem>)((OkObjectResult)new FilesystemController().List(_lib).Result!).Value!;
+
+            Assert.That(items.Select(i => i.Name), Does.Contain("Hades.msi"));
         }
 
         // The listing of a folder game shows its updates and DLC already; only what is linked from outside is added
@@ -580,10 +617,26 @@ namespace RetroArr.Core.Test.Games
             Assert.That((mac.Arguments, mac.ArgumentList.ToArray()), Is.EqualTo(("", new[] { "mount", iso })));
 
             const string exe = "/lib/windows/setup_a\" --b.exe";
-            var installer = GameController.InstallerStartInfo(exe);
+            var installer = GameController.InstallerStartInfo(exe, OperatingSystem.IsWindows(), "wine");
             Assert.That(installer.Arguments, Is.Empty);
             Assert.That(installer.ArgumentList, OperatingSystem.IsWindows() ? Has.None.EqualTo(exe) : Has.One.EqualTo(exe));
             if (!OperatingSystem.IsMacOS()) Assert.That(installer.ArgumentList, Has.One.EqualTo("/VERYSILENT"));
+        }
+
+        // Named like a GOG installer, whose switches msiexec does not know
+        [Test]
+        public void InstallerStartInfo_Msi_RunsThroughMsiexec()
+        {
+            const string msi = "/lib/windows/setup_a\" b.msi";
+
+            var windows = GameController.InstallerStartInfo(msi, windows: true, null);
+            Assert.That((windows.FileName, windows.UseShellExecute), Is.EqualTo((msi, true)));
+            Assert.That((windows.Arguments, windows.ArgumentList.Count), Is.EqualTo(("", 0)));
+
+            Assume.That(OperatingSystem.IsLinux());
+            var wine = GameController.InstallerStartInfo(msi, windows: false, "wine");
+            Assert.That((wine.FileName, wine.Arguments), Is.EqualTo(("wine", "")));
+            Assert.That(wine.ArgumentList, Is.EqualTo(new[] { "msiexec", "/i", msi }));
         }
     }
 }

@@ -6,7 +6,7 @@ This document defines the logic for handling different types of games and instal
 
 ## General Scanning Rules (Discovery Rules)
 For all priorities described below, the `MediaScannerService` must apply these search rules:
-1.  **Flexible Patterns (Fuzzy Name):** Don't search for exact strings. Use patterns: `setup*.exe`, `install*.exe`, `installer.exe`.
+1.  **Flexible Patterns (Fuzzy Name):** Don't search for exact strings. Use patterns: `setup*.exe`, `install*.exe`, `installer.exe`. An `.msi` counts only when there is no `.exe`.
 2.  **Depth (Limited Recursion):** Scan the download root folder AND the first level of subdirectories (`Depth = 1`). This is vital for downloads that come inside a container folder (e.g., `/Downloads/Game/Setup/setup.exe`).
 
 ---
@@ -106,7 +106,7 @@ Pre-configured folders for Wine.
 * **Container File:** `drive_c` folders or Bottle-type structures.
 
 ### How RetroArr Handles It
-1.  **Launch:** Don't execute the `.exe` directly, call `wine` or `proton` instead.
+1.  **Launch:** Don't execute the `.exe` directly, call `wine` or `proton` instead. Install, play and uninstall all use the game's preferred runner.
 
 ---
 

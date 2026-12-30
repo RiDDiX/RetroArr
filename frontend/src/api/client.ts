@@ -725,7 +725,6 @@ export interface EmulatorHealth {
   healthy: boolean;
   loaderPresent: boolean;
   cachedCores: string[];
-  missingCores: string[];
   totalSupportedCores: number;
   bios: BiosFileStatus[];
   biosDirectory: string;

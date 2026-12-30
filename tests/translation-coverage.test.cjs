@@ -42,6 +42,7 @@ const screens = [
   ...tabs,
   ['frontend', 'src', 'components', 'GameCard.tsx'],
   ['frontend', 'src', 'pages', 'Library.tsx'],
+  ['frontend', 'src', 'pages', 'LibraryResort.tsx'],
   ['frontend', 'src', 'pages', 'Discover.tsx'],
   ['frontend', 'src', 'pages', 'Status.tsx'],
   ['frontend', 'src', 'components', 'MonitorPanel.tsx'],

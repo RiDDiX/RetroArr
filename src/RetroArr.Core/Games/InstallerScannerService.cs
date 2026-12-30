@@ -16,7 +16,7 @@ namespace RetroArr.Core.Games
         private readonly ConfigurationService _configService;
         private readonly IDbContextFactory<RetroArrDbContext> _contextFactory;
 
-        private static readonly string[] InstallerExtensions = { ".exe", ".bin", ".sh", ".dmg", ".pkg" };
+        private static readonly string[] InstallerExtensions = { ".exe", ".msi", ".bin", ".sh", ".dmg", ".pkg" };
         private static readonly string[] SwitchUpdateExtensions = { ".nsp", ".xci", ".nsz" };
 
         public InstallerScannerService(ConfigurationService configService, IDbContextFactory<RetroArrDbContext> contextFactory)

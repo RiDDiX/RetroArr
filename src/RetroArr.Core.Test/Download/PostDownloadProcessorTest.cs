@@ -597,12 +597,35 @@ namespace RetroArr.Core.Test.Download
         [TestCase("windows", "Hades", 7, "Game.exe|Setup.exe|uninstall.exe", "Game.exe", false)]
         [TestCase("windows", "Hades", 7, "setup_hades_1.38.exe|setup_hades_1.38-1.bin", "setup_hades_1.38.exe", true)]
         [TestCase("windows", "Hades", 0, "setup_hades_1.38.exe", "setup_hades_1.38.exe", true)]
+        [TestCase("psx", "Hades", 7, "Game.cue|Game.bin|._Game.cue", "Game.cue", false)]
+        // An .msi is the installer to run unless something beside it starts the game; each file holds its name, so the longest is the largest
+        [TestCase("windows", "Hades", 7, "Hades.msi|Data of the game.cab|PhysX_SystemSoftware.msi", "Hades.msi", true)]
+        [TestCase("windows", "Hades", 7, "Hades.msi|data1.hdr|Readme.txt|Hades.nfo|cover.jpg", "Hades.msi", true)]
+        [TestCase("windows", "Hades", 7, "Hades.msi|Readme.md", "Hades.msi", true)]
+        [TestCase("windows", "Hades", 7, "Hades.msi|checksums.xml", "Hades.msi", true)]
+        [TestCase("windows", "Hades", 7, "Hades.msi|setup.ini|Transforms.mst|uninstall.exe", "Hades.msi", true)]
+        [TestCase("windows", "Hades", 7, "Hades.msi|Artbook.zip|Soundtrack.7z|Hades Maps.rar", "Hades.msi", true)]
+        [TestCase("windows", "Hades", 7, "Hades.msi|README", "Hades.msi", true)]
+        [TestCase("windows", "Hades", 7, "Extras.msi|Hades Game.msi", "Hades Game.msi", true)]
+        [TestCase("windows", "Hades", 7, "Game.exe|Hades Bonus.msi", "Game.exe", false)]
+        [TestCase("windows", "Hades", 7, "setup.exe|Hades Game.msi", "setup.exe", true)]
+        [TestCase("windows", "Hades", 7, "Game.iso|oalinst.msi", "Game.iso", false)]
+        [TestCase("gog", "Hades", 7, "Game.iso|oalinst.msi", "Game.iso", false)]
+        [TestCase("macos", "Hades", 7, "Game.dmg|oalinst.msi", "Game.dmg", false)]
+        [TestCase("windows", "Hades", 7, "start.sh|hades.pak|oalinst.msi", "start.sh", false)]
+        [TestCase("windows", "Hades", 7, "start.bat|hades.pak|oalinst.msi", "start.bat", false)]
+        [TestCase("windows", "Hades", 7, "Play.cmd|hades.pak|oalinst.msi", "Play.cmd", false)]
+        [TestCase("windows", "Hades", 7, "H.AppImage|oalinst.msi", "H.AppImage", false)]
+        [TestCase("windows", "Hades", 7, "H.x86_64|UnityPlayer.so|oalinst.msi", "H.x86_64", false)]
+        [TestCase("windows", "Hades", 7, "hades-linux|oal.msi", "hades-linux", false)]
         public async Task GenericImport_NewGameRunsItsBestFile(string platform, string title, int igdbId, string files, string expected, bool installer)
         {
             var root = Path.Combine(Path.GetTempPath(), "retroarr_pdbest_" + Path.GetRandomFileName());
             try
             {
                 SetUpLibrary(root, new MediaSettings());
+                // Archives are left as they are
+                new ConfigurationService(root).SavePostDownloadSettings(new PostDownloadSettings { EnableAutoExtract = false });
                 var dbOptions = new DbContextOptionsBuilder<RetroArrDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
                 var processor = new PostDownloadProcessor(new ConfigurationService(root), new FileMoverService(),
                     new SqliteGameRepository(new DbFactory(dbOptions)), new FakeIgdb(title, igdbId), new ArchiveService(), new TitleCleanerService());

@@ -53,6 +53,16 @@ namespace RetroArr.Core.Test.Linux
             Assert.That(shortcut.LaunchOptions, Is.Not.Empty);
         }
 
+        [TestCase(null, "msiexec /i \"/games/a b.msi\"")]
+        [TestCase("/qn", "msiexec /i \"/games/a b.msi\" /qn")]
+        [TestCase("gamemoderun %command% /qn", "gamemoderun %command% msiexec /i \"/games/a b.msi\" /qn")]
+        public void GenerateShortcut_Msi_RunsThroughMsiexec(string? launchOptions, string expected)
+        {
+            var shortcut = _sut.GenerateShortcut(new Game { Title = "A", ExecutablePath = "/games/a b.msi" }, launchOptions);
+
+            Assert.That((shortcut.Exe, shortcut.StartDir, shortcut.LaunchOptions), Is.EqualTo(("wine", "\"/games\"", expected)));
+        }
+
         [Test]
         public void GenerateShortcuts_BulkExport_SkipsGamesWithoutExe()
         {

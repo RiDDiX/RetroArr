@@ -48,10 +48,18 @@ namespace RetroArr.Core.Linux
                 options = "STEAM_COMPAT_DATA_PATH=\"%command%\" %command%";
             }
 
+            // Not a program: Wine's msiexec opens it, as in the .desktop export
+            var isMsi = execPath.EndsWith(".msi", StringComparison.OrdinalIgnoreCase);
+            if (isMsi)
+            {
+                var command = $"msiexec /i {QuotePath(execPath)}";
+                options = options.Contains("%command%") ? options.Replace("%command%", $"%command% {command}") : $"{command} {options}".TrimEnd();
+            }
+
             return new SteamShortcutData
             {
                 AppName = game.Title ?? "Unknown Game",
-                Exe = QuotePath(execPath),
+                Exe = isMsi ? "wine" : QuotePath(execPath),
                 StartDir = QuotePath(startDir),
                 Icon = game.Images?.CoverUrl ?? "",
                 LaunchOptions = options,

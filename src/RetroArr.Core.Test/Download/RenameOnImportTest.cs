@@ -1557,6 +1557,20 @@ namespace RetroArr.Core.Test.Download
             Assert.That(GameRow().ExecutablePath, Is.EqualTo(Path.Combine(folder, "Game.exe")));
         }
 
+        // A file without an extension beside an .msi is a README, or the larger program of a Linux release
+        [TestCase("Hades.msi", "README", true)]
+        [TestCase("oalinst.msi", "a larger Linux program", false)]
+        public async Task Msi_BesideAFileWithoutExtension(string msi, string content, bool installer)
+        {
+            var (processor, folder) = await SetUpAsync("Hades", 1);
+
+            var result = await ImportFolderAsync(processor, "Hades", (msi, "the installer"), ("hades", content));
+
+            Assert.That(result.Success, Is.True, result.Reason);
+            Assert.That(GameRow().ExecutablePath, Is.EqualTo(Path.Combine(folder, installer ? msi : "hades")));
+            Assert.That(GameRow().Status, Is.EqualTo(installer ? GameStatus.InstallerDetected : GameStatus.Downloaded));
+        }
+
         // A setup.exe is the installer to run only with its parts beside it. Without them it is the program's settings
         // dialog, however big: the game would show as an installer and never get a Play button.
         [TestCase(false)]

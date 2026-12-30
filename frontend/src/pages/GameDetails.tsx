@@ -174,7 +174,14 @@ const GameDetails: React.FC = () => {
   // Toggle search section visibility
   const [showEmulator, setShowEmulator] = useState(false);
   const [isWebPlayable, setIsWebPlayable] = useState(false);
-  const [emulatorConfig, setEmulatorConfig] = useState<{ romUrl: string; core: string } | null>(null);
+  const [emulatorConfig, setEmulatorConfig] = useState<{
+    romUrl: string;
+    biosUrl?: string;
+    core: string;
+    // Set when the core cannot start the game without one of these files
+    missingBios?: { files: string[]; directory: string } | null;
+  } | null>(null);
+  const [showMissingBios, setShowMissingBios] = useState(false);
   
   // Reviews, Notes, Tags state
   const [review, setReview] = useState<GameReview | null>(null);
@@ -259,23 +266,28 @@ const GameDetails: React.FC = () => {
   }, [id, language]);
 
   // Check if game is web-playable
+  const checkWebPlayable = async () => {
+    if (!id) return null;
+    try {
+      const response = await apiClient.get(`/emulator/${id}/playable`);
+      setIsWebPlayable(response.data.playable);
+      if (!response.data.playable) return null;
+      // signed link: the emulator loads the ROM without the API key header
+      const config = {
+        romUrl: response.data.romUrl,
+        biosUrl: response.data.biosUrl,
+        core: response.data.core,
+        missingBios: response.data.missingBios
+      };
+      setEmulatorConfig(config);
+      return config;
+    } catch {
+      setIsWebPlayable(false);
+      return null;
+    }
+  };
+
   useEffect(() => {
-    const checkWebPlayable = async () => {
-      if (!id) return;
-      try {
-        const response = await apiClient.get(`/emulator/${id}/playable`);
-        setIsWebPlayable(response.data.playable);
-        if (response.data.playable) {
-          // signed link: the emulator loads the ROM without the API key header
-          setEmulatorConfig({
-            romUrl: response.data.romUrl,
-            core: response.data.core
-          });
-        }
-      } catch {
-        setIsWebPlayable(false);
-      }
-    };
     checkWebPlayable();
   }, [id]);
 
@@ -557,8 +569,12 @@ const GameDetails: React.FC = () => {
     }
   };
 
-  const handlePlayInBrowser = () => {
-    if (emulatorConfig) {
+  const handlePlayInBrowser = async () => {
+    // The file may have been added since the page was opened
+    const config = emulatorConfig?.missingBios ? await checkWebPlayable() : emulatorConfig;
+    if (config?.missingBios) {
+      setShowMissingBios(true);
+    } else if (config) {
       setShowEmulator(true);
     }
   };
@@ -2710,9 +2726,22 @@ const GameDetails: React.FC = () => {
         <p style={{ color: 'var(--ctp-text)', lineHeight: '1.6', margin: 0 }}>{t('installWarningBody')}</p>
       </Modal>
 
+      <Modal
+        isOpen={showMissingBios}
+        onClose={() => setShowMissingBios(false)}
+        title={t('missingBiosTitle')}
+      >
+        <p>{(emulatorConfig?.missingBios?.files.length ?? 0) > 1 ? t('missingBiosRegion') : t('missingBiosBody')}</p>
+        <ul style={{ margin: '0.75rem 0', paddingLeft: '1.25rem' }}>
+          {emulatorConfig?.missingBios?.files.map(file => <li key={file}><code>{file}</code></li>)}
+        </ul>
+        <p>{t('biosPath')}: <code>{emulatorConfig?.missingBios?.directory}</code></p>
+      </Modal>
+
       {showEmulator && game && emulatorConfig && (
         <EmulatorPlayer
           romUrl={emulatorConfig.romUrl}
+          biosUrl={emulatorConfig.biosUrl}
           gameTitle={game.title}
           platform={game.platform?.slug || ''}
           platformName={game.platform?.name || 'Unknown'}

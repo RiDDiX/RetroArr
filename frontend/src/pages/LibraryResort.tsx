@@ -8,6 +8,7 @@ import {
   faForward, faArrowRight, faExchangeAlt, faFolder, faWrench
 } from '@fortawesome/free-solid-svg-icons';
 import PlatformIcon from '../components/PlatformIcon';
+import { useTranslation } from '../i18n/translations';
 import './LibraryResort.css';
 
 interface StructureIssue {
@@ -23,6 +24,7 @@ interface StructureIssue {
   expectedPath: string;
   currentFolder: string;
   proposedAction: string;
+  isBios: boolean;
 }
 
 interface PlatformOption {
@@ -95,6 +97,7 @@ const issueTypeColors: Record<string, string> = {
 const PAGE_SIZE = 200;
 
 const LibraryResort: React.FC = () => {
+  const { t } = useTranslation();
   const [issues, setIssues] = useState<StructureIssue[]>([]);
   const [shown, setShown] = useState(PAGE_SIZE);
   const [scanning, setScanning] = useState(false);
@@ -353,7 +356,7 @@ const LibraryResort: React.FC = () => {
     return true;
   }), [issues, filter, platformFilter, folderFilter, searchQuery]);
 
-  // Orphans are only reported: nothing applies to them, a library scan imports them
+  // Orphans are only reported: nothing applies to them. A library scan imports them, except BIOS files.
   const applicable = useMemo(() => filteredIssues.filter(i => i.proposedAction !== 'LinkOrphan'), [filteredIssues]);
 
   return (
@@ -613,7 +616,7 @@ const LibraryResort: React.FC = () => {
                 className="resort-checkbox"
                 checked={selected.has(issue.id)}
                 disabled={issue.proposedAction === 'LinkOrphan'}
-                title={issue.proposedAction === 'LinkOrphan' ? 'Only reported: a library scan imports it' : undefined}
+                title={issue.proposedAction === 'LinkOrphan' ? (issue.isBios ? t('resortBiosHint') : t('resortOrphanHint')) : undefined}
                 onChange={() => toggleSelect(issue.id)}
               />
               <div className="resort-info">

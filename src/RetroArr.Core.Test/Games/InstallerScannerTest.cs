@@ -32,7 +32,7 @@ namespace RetroArr.Core.Test.Games
         public async Task Extras_MatchOnlyAGameOfTheirPlatform()
         {
             var lib = Path.Combine(_root, "library");
-            foreach (var file in new[] { Path.Combine(lib, "switch", "updates", "Zelda Tears [0100F2C0115B6000][v1.2.0].nsp"), Path.Combine(lib, "gog", "downloads", "Quake", "setup_quake_1.0.exe") })
+            foreach (var file in new[] { Path.Combine(lib, "switch", "updates", "Zelda Tears [0100F2C0115B6000][v1.2.0].nsp"), Path.Combine(lib, "gog", "downloads", "Quake", "setup_quake_1.0.msi") })
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                 File.WriteAllText(file, "data");

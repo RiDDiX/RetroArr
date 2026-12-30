@@ -16,6 +16,9 @@ assert(details.includes('romUrl: response.data.romUrl'),
   'The emulator must use the signed ROM link from /emulator/{id}/playable');
 assert(!details.includes('romUrl: `/api/v3/emulator/${id}/rom`'),
   'The emulator must not build an unsigned ROM link');
+assert(details.includes('biosUrl: response.data.biosUrl') && details.includes('biosUrl={emulatorConfig.biosUrl}')
+  && read('frontend', 'src', 'components', 'EmulatorPlayer.tsx').includes('bios: biosUrl'),
+  'The player must get the signed BIOS link from /emulator/{id}/playable');
 assert(details.includes('/files/download-link'),
   'File downloads must ask the server for a signed link');
 

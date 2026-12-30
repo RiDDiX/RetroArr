@@ -3,6 +3,8 @@ import './EmulatorPlayer.css';
 
 interface EmulatorPlayerProps {
     romUrl: string;
+    // Signed like romUrl; missing when there is no BIOS file for the platform
+    biosUrl?: string;
     gameTitle: string;
     // Platform.Slug. Drives core lookup. Must be the slug, not the display name.
     platform: string;
@@ -21,7 +23,7 @@ const PLATFORM_TO_CORE: Record<string, string> = {
     sfc: 'snes',        // Super Famicom = JP SNES, same core
     n64: 'n64',
     gb: 'gb',
-    gbc: 'gbc',
+    gbc: 'gb',          // EmulatorJS has no gbc, its GB core plays both
     gba: 'gba',
     nds: 'nds',
     virtualboy: 'vb',
@@ -47,7 +49,6 @@ const PLATFORM_TO_CORE: Record<string, string> = {
 
     // Other
     arcade: 'arcade',
-    '3do': '3do',
     pcengine: 'pce',
 };
 
@@ -73,7 +74,7 @@ export const getEmulatorCore = (platformSlug: string): string | null => {
     return PLATFORM_TO_CORE[normalizedSlug] || null;
 };
 
-const EmulatorPlayer = ({ romUrl, gameTitle, platform, platformName, gameId, onClose }: EmulatorPlayerProps) => {
+const EmulatorPlayer = ({ romUrl, biosUrl, gameTitle, platform, platformName, gameId, onClose }: EmulatorPlayerProps) => {
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const [error, setError] = useState<string | null>(null);
 
@@ -92,10 +93,11 @@ const EmulatorPlayer = ({ romUrl, gameTitle, platform, platformName, gameId, onC
                 rom: romUrl,
                 core,
                 title: gameTitle,
+                ...(biosUrl && { bios: biosUrl }),
             });
             iframeRef.current.src = `/api/v3/emulator/player?${params.toString()}`;
         }
-    }, [romUrl, core, gameTitle, gameId]);
+    }, [romUrl, biosUrl, core, gameTitle, gameId]);
 
     return (
         <div className="emulator-overlay">

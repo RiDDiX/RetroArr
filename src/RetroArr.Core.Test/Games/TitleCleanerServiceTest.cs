@@ -505,6 +505,23 @@ namespace RetroArr.Core.Test.Games
             Assert.That(RetroArr.Core.Download.PostDownloadProcessor.DetectContentType(name).Type.ToString().Replace("MainGame", "Main"), Is.EqualTo(type));
         }
 
+        // The extension is no part of the name for either reader
+        [TestCase(".3ds")]
+        [TestCase(".3dsx")]
+        [TestCase(".z3dsx")]
+        [TestCase(".zcci")]
+        [TestCase(".zcxi")]
+        [TestCase(".zcia")]
+        [TestCase(".bcci")]
+        [TestCase(".bcxi")]
+        [TestCase(".bcia")]
+        public void Classify_N3dsFormat_IsNotInTheContentName(string extension)
+        {
+            var name = "Fire Emblem Awakening DLC Lost Bloodlines" + extension;
+            Assert.That(_sut.ClassifySupplementaryContent(name).ContentName, Does.EndWith("Lost Bloodlines"));
+            Assert.That(RetroArr.Core.Download.PostDownloadProcessor.DetectContentType(name).ContentName, Does.EndWith("Lost Bloodlines"));
+        }
+
         // A keyword inside another word is no marker, and the import reads the name the same way
         [TestCase("Crucifix DLC Pack.nsp", "DLC")]
         [TestCase("Zelda DLC Updated Costumes.nsp", "DLC")]

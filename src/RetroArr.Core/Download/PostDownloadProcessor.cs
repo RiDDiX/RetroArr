@@ -256,6 +256,7 @@ namespace RetroArr.Core.Download
         private static readonly string[] ValidExtensions = {
             // Nintendo
             ".nsp", ".nsz", ".xci", ".xcz", ".cia", ".3ds", ".nds", ".gba", ".gbc", ".gb", ".nes", ".sfc", ".smc", ".n64", ".z64", ".v64", ".gcm", ".wbfs", ".wad",
+            ".3dsx", ".z3dsx", ".zcci", ".zcxi", ".zcia", ".bcci", ".bcxi", ".bcia",
             // PlayStation
             ".pkg", ".iso", ".bin", ".cue", ".chd", ".pbp", ".cso",
             // PC / Windows
@@ -409,7 +410,7 @@ namespace RetroArr.Core.Download
 
                 // The game runs the best game file that landed, picked as a game-targeted import picks it: not the first one
                 // listed with setup or install in its name
-                var candidates = landed.Where(IsGameFile).ToList();
+                var candidates = landed.Where(p => !FileRenamer.IsExtra(p) && (FileRenamer.IsSoftwarePlatform(platform) || Path.HasExtension(p))).ToList();
                 if (candidates.Count > 0)
                 {
                     var primary = PickPrimary(candidates, gameFolder, platform);
@@ -1305,13 +1306,16 @@ namespace RetroArr.Core.Download
             return (new List<ImportEntry>(), $"Target exists, not overwriting: {taken.Dest}");
         }
 
-        private static readonly Regex _junkExeRegex = new(@"unins|crash|redist|prereq|dxsetup|directx|dotnet", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex _junkExeRegex = new(@"unins|crash|redist|prereq|dxsetup|directx|dotnet|physx", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         // Lower is a better pick for ExecutablePath: set descriptors first, then an installer whose parts landed beside it,
         // then program files. A setup.exe without parts is a settings dialog or an installer of its own, after the program.
+        // An .msi comes after everything that can start the game, beside an .iso or start.sh it is a redistributable, but
+        // before the files it comes with.
         // A DOS program is a .com or .bat as well: SETUP.EXE, the sound setup beside GAME.COM, is not the game.
         private static int Rank(string path, Platform? platform, IReadOnlyCollection<string> landed)
         {
+            if (Path.GetFileName(path).StartsWith('.')) return 10; // macOS puts a "._Game.cue" beside Game.cue
             switch (Path.GetExtension(path).ToLowerInvariant())
             {
                 case ".m3u": return 0;
@@ -1320,20 +1324,24 @@ namespace RetroArr.Core.Download
                 case ".exe" when FileRenamer.IsSoftwarePlatform(platform):
                 case ".com" or ".bat" when platform?.Type is PlatformType.DOS or PlatformType.DOSBox:
                     var stem = Path.GetFileNameWithoutExtension(path);
-                    if (_junkExeRegex.IsMatch(stem)) return 8;
+                    if (_junkExeRegex.IsMatch(stem)) return 9;
                     if (!stem.StartsWith("setup", StringComparison.OrdinalIgnoreCase) && !stem.StartsWith("install", StringComparison.OrdinalIgnoreCase)) return 4;
                     var dir = Path.GetDirectoryName(path);
                     return landed.Any(p => IsInstallerPart(p) && Path.GetDirectoryName(p) == dir) ? 3 : 5;
+                case ".msi" when FileRenamer.IsSoftwarePlatform(platform):
+                    // A file without an extension is a README, or a Linux program, which is larger
+                    return _junkExeRegex.IsMatch(Path.GetFileNameWithoutExtension(path)) || landed.Any(p => !Path.HasExtension(p) && SizeOf(p) > SizeOf(path)) ? 9 : 7;
             }
-            return FileRenamer.IsExtra(path) ? 9 : 6;
+            if (FileRenamer.IsExtra(path)) return 10;
+            return FileRenamer.IsSoftwarePlatform(platform) && MediaScannerService.StartsAGame(path, platform!) ? 6 : 8;
         }
 
         // An installer's data: setup-fitgirl-01.bin, GOG's setup_game-1.bin
         private static bool IsInstallerPart(string path) =>
             path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) && FileRenamer.IsInstallerName(Path.GetFileName(path));
 
-        // The pick is an installer to run: a setup.exe no program outranked, with its parts beside it or on its own
-        private static bool IsInstallerPick(string pick, Platform? platform, IReadOnlyCollection<string> landed) => Rank(pick, platform, landed) is 3 or 5;
+        // The pick is an installer to run: a setup.exe no program outranked, with its parts beside it or on its own, or an .msi
+        private static bool IsInstallerPick(string pick, Platform? platform, IReadOnlyCollection<string> landed) => Rank(pick, platform, landed) is 3 or 5 or 7;
 
         private static string PickPrimary(IReadOnlyCollection<string> landed, string importFolder, Platform? platform) =>
             landed.OrderBy(p => Rank(p, platform, landed))

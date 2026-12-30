@@ -782,6 +782,88 @@ namespace RetroArr.Core.Test.Games
             Assert.That(File.Exists(keen), Is.True);
         }
 
+        private static string Message(ActionResult result) =>
+            JsonSerializer.SerializeToElement(((ConflictObjectResult)result).Value).GetProperty("message").GetString()!;
+
+        // An old entry of a whole folder whose games all have entries of their own runs one of their files, or none of a
+        // game. The scan takes that from it, so each game can go with its files; the entry stays, and so does its folder.
+        [TestCase("gog/downloads", "downloads", null, "stardew/setup_stardew.exe", "stardew|witcher", "stardew/setup_stardew.exe|witcher/setup_witcher.exe", "stardew")]
+        [TestCase("ps3/games", "games", null, "Demons Souls/disc1.iso", "Demons Souls/disc1.iso", "Demons Souls/disc1.iso", "Demons Souls/disc1.iso")]
+        [TestCase("psx", "psx", null, "Solo.bin", "Solo.cue", "Solo.cue|Solo.bin", "Solo.bin|Solo.cue")]
+        [TestCase("steam/steamapps", "My Steam Games", null, "appmanifest_400.acf", "common/Portal", "common/Portal/portal.exe|appmanifest_400.acf", "common/Portal")]
+        [TestCase("steam/steamapps", "steamapps", 5, "workshop/tool.exe", "common/Portal", "common/Portal/portal.exe|workshop/tool.exe", "common/Portal")]
+        public async Task FolderEntry_RunningNoGameOfItsOwn_LosesItsFile_AndKeepsNoGame(string shared, string title, int? igdbId, string runs, string games, string files, string trashed)
+        {
+            var folder = Folder(shared.Split('/'));
+            foreach (var file in files.Split('|')) Put(folder, file, file.EndsWith(".cue") ? "FILE \"Solo.bin\" BINARY\n" : "data");
+            var platform = PlatformDefinitions.AllPlatforms.First(p => p.MatchesFolderName(shared.Split('/')[0])).Id;
+            await Seed(new Game { Id = 1, Title = title, PlatformId = platform, IgdbId = igdbId, Overview = "notes", Path = folder, ExecutablePath = Path.Combine(folder, runs), Status = GameStatus.Downloaded });
+            foreach (var (game, i) in games.Split('|').Select((g, i) => (g, i)))
+                await Seed(new Game { Id = i + 2, Title = "Game " + (i + 2), PlatformId = platform, Path = Path.Combine(folder, game), ExecutablePath = Path.Combine(folder, files.Split('|').First(f => f.StartsWith(game))), Status = GameStatus.Downloaded });
+            if (runs.StartsWith(games.Split('|')[0])) Assert.That(Message(await Controller().Delete(2, deleteFiles: true)), Does.Contain($" - \"{title}\" also uses files in this folder."));
+
+            await new MediaScannerService(_config, new NoMatches(), new SqliteGameRepository(new DbFactory(_db)), new TitleCleanerService()).ScanAsync();
+
+            using (var ctx = new RetroArrDbContext(_db))
+            {
+                Assert.That(ctx.Games.Count(), Is.EqualTo(1 + games.Split('|').Length));
+                var entry = ctx.Games.Single(g => g.Id == 1);
+                Assert.That((entry.Title, entry.IgdbId, entry.Overview, entry.Path, entry.ExecutablePath, entry.Status), Is.EqualTo((title, igdbId, "notes", folder, (string?)null, GameStatus.Downloaded)));
+            }
+            var refusal = Message(await Controller().Delete(1, deleteFiles: true));
+            foreach (var i in Enumerable.Range(2, games.Split('|').Length)) Assert.That(refusal, Does.Contain($"\"Game {i}\""));
+            Assert.That((await Plan(Controller(), 1)).GetProperty("refused").GetString(), Is.EqualTo(refusal));
+            Assert.That(await Controller().Delete(2, deleteFiles: true), Is.InstanceOf<NoContentResult>());
+            Assert.That(Trashed(), Is.EqualTo(trashed.Split('|').Select(t => Path.Combine(folder, t))));
+            Assert.That(Kept(1), Is.True);
+        }
+
+        // Another copy of a game in the library, a game on a disk that is offline, a script of the user's
+        [TestCase("library/steam/steamapps/common/Portal/portal.exe", true)]
+        [TestCase("library/steam/steamapps/common/Zed/zed.exe", false)]
+        [TestCase("tools/start.sh", true)]
+        public async Task FolderEntry_FileThatMayBeItsOwn_Stays(string runs, bool there)
+        {
+            var steam = Folder("steam", "steamapps");
+            var halfLife = Path.GetDirectoryName(Put(steam, "common/Half-Life/hl.exe"));
+            var portal = Path.GetDirectoryName(Put(Folder("steam", "Backup"), "portal.exe"));
+            if (there) Put(_root, runs);
+            await Seed(
+                new Game { Id = 1, Title = "My Steam Games", PlatformId = 125, Path = steam, ExecutablePath = Path.Combine(_root, runs), Status = GameStatus.Downloaded },
+                new Game { Id = 2, Title = "Half-Life", PlatformId = 125, Path = halfLife, Status = GameStatus.Downloaded },
+                new Game { Id = 3, Title = "Portal", PlatformId = 125, Path = portal, Status = GameStatus.Downloaded });
+
+            await new MediaScannerService(_config, new NoMatches(), new SqliteGameRepository(new DbFactory(_db)), new TitleCleanerService()).ScanAsync();
+
+            using var ctx = new RetroArrDbContext(_db);
+            Assert.That(ctx.Games.Single(g => g.Id == 1).ExecutablePath, Is.EqualTo(Path.Combine(_root, runs)));
+        }
+
+        [Test]
+        public async Task GameFolderNamedLikeAPlatform_KeepsItsFileInAScan()
+        {
+            var pegasus = Folder("windows", "Pegasus");
+            var exe = Put(pegasus, "Binaries/pegasus.exe");
+            await Seed(new Game { Id = 1, Title = "Pegasus", PlatformId = Pc, Path = pegasus, ExecutablePath = exe, Status = GameStatus.Downloaded });
+
+            await new MediaScannerService(_config, new NoMatches(), new SqliteGameRepository(new DbFactory(_db)), new TitleCleanerService()).ScanAsync();
+
+            using var ctx = new RetroArrDbContext(_db);
+            Assert.That(ctx.Games.Single().ExecutablePath, Is.EqualTo(exe));
+        }
+
+        [Test]
+        public async Task RefusedDelete_NamesTheFirstEntriesInTheWay()
+        {
+            var psx = Folder("psx");
+            await Seed(new Game { Id = 1, Title = "psx", PlatformId = Ps1, Path = psx });
+            await Seed(Enumerable.Range(2, 7).Select(i => new Game { Id = i, Title = "Game " + i, PlatformId = Ps1, Path = Put(psx, $"{i}.chd") }).ToArray());
+
+            var message = Message(await Controller().Delete(1, deleteFiles: true));
+
+            Assert.That(message, Does.Contain(" - \"Game 2\", \"Game 3\", \"Game 4\", \"Game 5\", \"Game 6\" and 2 more also use files in this folder."));
+        }
+
         // ---- When a move fails or the plan changed ----
 
         [Test]

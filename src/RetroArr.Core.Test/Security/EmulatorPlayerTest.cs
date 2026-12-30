@@ -1,10 +1,17 @@
+using System.IO;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using RetroArr.Api.V3.Emulator;
+using RetroArr.Core.Configuration;
+using RetroArr.Core.Data;
+using RetroArr.Core.Games;
 
 namespace RetroArr.Core.Test.Security
 {
@@ -91,6 +98,33 @@ namespace RetroArr.Core.Test.Security
             // EmulatorJS evaluates strings; without it the core never starts (seen in a real browser)
             Assert.That(csp, Does.Contain("'unsafe-eval'").And.Contain("'wasm-unsafe-eval'").And.Contain("blob:"));
             Assert.That(Regex.Matches(html, "<script").Count, Is.EqualTo(Regex.Matches(html, $"<script nonce=\"{Regex.Escape(nonce)}\"").Count));
+        }
+
+        [TestCase("Zelda.7z", true)]
+        [TestCase("Zelda.zip", true)]
+        [TestCase("Zelda.rar", false)]
+        public async Task ArchivedRom_IsPlayable(string file, bool expected)
+        {
+            var root = Path.Combine(Path.GetTempPath(), "retroarr_player_" + Path.GetRandomFileName());
+            Directory.CreateDirectory(Path.Combine(root, "config"));
+            try
+            {
+                var rom = Path.Combine(root, file);
+                File.WriteAllText(rom, "rom");
+                using var connection = new SqliteConnection("DataSource=:memory:");
+                connection.Open();
+                using var db = new RetroArrDbContext(new DbContextOptionsBuilder<RetroArrDbContext>().UseSqlite(connection).Options);
+                db.Database.EnsureCreated();
+                db.Platforms.Add(new Platform { Id = 40, Name = "NES", Slug = "nes" });
+                db.Games.Add(new Game { Id = 1, Title = "Zelda", PlatformId = 40, Path = rom });
+                db.SaveChanges();
+                var config = new ConfigurationService(root);
+
+                var result = (ObjectResult)await new EmulatorController(db, config, new ApiKeyService(config)).IsPlayable(1);
+
+                Assert.That((bool)JObject.FromObject(result.Value!)["playable"]!, Is.EqualTo(expected));
+            }
+            finally { Directory.Delete(root, recursive: true); }
         }
 
         [Test]

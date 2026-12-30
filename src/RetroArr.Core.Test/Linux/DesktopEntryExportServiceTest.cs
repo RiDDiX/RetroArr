@@ -81,6 +81,13 @@ namespace RetroArr.Core.Test.Linux
             Assert.That(entry, Does.Contain("Icon=/path/to/icon.png"));
         }
 
+        [TestCase(null, "wine msiexec /i \"/games/a b.msi\"")]
+        [TestCase("gamescope wine", "gamescope wine msiexec /i \"/games/a b.msi\"")]
+        public void BuildExecLine_Msi_RunsThroughMsiexec(string? runner, string expected)
+        {
+            Assert.That(DesktopEntryExportService.BuildExecLine("/games/a b.msi", runner), Is.EqualTo(expected));
+        }
+
         [Test]
         public void BuildExecLine_EmptyPath_ReturnsEmpty()
         {

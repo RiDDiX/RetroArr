@@ -269,7 +269,7 @@ namespace RetroArr.Core.Games
                 var normalizedExpected = NormalizePath(effectiveExpected);
 
                 // D5: DB path mismatch - game exists on disk but path differs from expected
-                if (!currentPath.Equals(normalizedExpected, PathComparison))
+                if (!currentPath.Equals(normalizedExpected, PathComparison) && !InSteamLibrary(currentPath))
                 {
                     // Determine sub-type: wrong platform folder (D1/D8) vs wrong game name (D2)
                     var currentPlatformFolder = ExtractPlatformFolder(currentPath, gameRoot);
@@ -332,11 +332,12 @@ namespace RetroArr.Core.Games
                             });
                         }
                     }
-                    else if (!isFileMode)
+                    else if (!isFileMode && !InContainer(currentPath, gameRoot))
                     {
                         // D2: Wrong game folder name - only for folder-mode games.
                         // File-mode games (ROMs) keep their original filenames because
                         // they contain region, revision, and format metadata.
+                        // Either stays in a container of its platform folder ("gog/downloads").
                         var currentGameFolder = Path.GetFileName(currentPath.TrimEnd(Path.DirectorySeparatorChar));
                         var expectedGameFolder = Path.GetFileName(normalizedExpected.TrimEnd(Path.DirectorySeparatorChar));
 
@@ -407,6 +408,20 @@ namespace RetroArr.Core.Games
                             CheckOrphansInDir(platformDir, platformDef, places, mainsIn, looked, issues, request);
                     }
                 }
+
+                // The games need the BIOS files beside them and in their platform folder, which stay behind when they move
+                var left = new HashSet<string>(PathComparer);
+                var moves = issues.Where(i => i.ProposedAction is OperationType.MoveFile or OperationType.MoveGameFolder).ToList();
+                var moving = moves.Select(i => i.GameId).ToHashSet();
+                foreach (var moved in moves)
+                foreach (var dir in new[] { Path.GetDirectoryName(NormalizePath(moved.CurrentPath))!, Path.Combine(MediaScannerService.RootOf(moved.CurrentPath, roots), moved.CurrentFolder) })
+                    CheckOrphansInDir(dir, allPlatforms.First(p => p.Id == moved.PlatformId), places, mainsIn, left, issues, request, moving);
+
+                // The games of a platform folder of another naming mode may have moved before
+                var current = allPlatforms.Select(p => p.GetEffectiveFolderName(settings.FolderNamingMode)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var dir in roots.Where(Directory.Exists).SelectMany(r => Directory.EnumerateDirectories(r, "*", new EnumerationOptions())))
+                foreach (var platformDef in allPlatforms.Where(p => !current.Contains(Path.GetFileName(dir)) && p.MatchesFolderName(Path.GetFileName(dir))))
+                    CheckOrphansInDir(dir, platformDef, places, mainsIn, left, issues, request, moving);
             }
 
             lock (_lock)
@@ -447,6 +462,8 @@ namespace RetroArr.Core.Games
         {
             var plan = new OperationPlan();
             var ownersByFolder = new Dictionary<string, Dictionary<string, HashSet<int>>>(PathComparer);
+            // Each folder is read once for the file sets of everything in it
+            var listings = new Dictionary<string, ILookup<string, string>>(StringComparer.Ordinal);
             (string[] Paths, Game[] Games)? places = null;
             Dictionary<int, Game>? byId = null;
 
@@ -474,10 +491,10 @@ namespace RetroArr.Core.Games
                     // moved without that file, the rest would miss it
                     var folder = Path.GetDirectoryName(Path.GetFullPath(issue.CurrentPath))!;
                     if (!ownersByFolder.TryGetValue(folder, out var owners))
-                        ownersByFolder[folder] = owners = FileOwners(library, folder);
+                        ownersByFolder[folder] = owners = FileOwners(library, folder, listings);
                     bool TakenByOthers(string file) => owners.TryGetValue(Path.GetFullPath(file), out var ids) && ids.Any(id => id != issue.GameId);
 
-                    var set = FileSetResolver.Resolve(issue.CurrentPath).CompanionFiles;
+                    var set = FileSetResolver.Resolve(issue.CurrentPath, listings).CompanionFiles;
                     var taken = new[] { issue.CurrentPath }.Concat(set).FirstOrDefault(TakenByOthers);
                     if (taken != null)
                     {
@@ -493,7 +510,7 @@ namespace RetroArr.Core.Games
                 {
                     // A folder another entry lies in too ("snes/Collection") stays: moved, that entry would go missing
                     places ??= Places(library);
-                    var other = EntryIn(places.Value, issue.CurrentPath, issue.GameId);
+                    var other = EntryIn(places.Value, issue.CurrentPath, g => g.Id == issue.GameId);
                     if (other != null)
                         refused = $"Refused: {other.Title} lies in this folder too.";
                 }
@@ -705,6 +722,13 @@ namespace RetroArr.Core.Games
                     _logger.Warn($"[Resort] Refused {op.Type}: {op.SourcePath} -> {op.TargetPath} (escape from {string.Join(", ", roots)})");
                     return;
                 }
+                // Planned by an older version
+                if (InSteamLibrary(op.SourcePath))
+                {
+                    op.Status = OperationStatus.Failed;
+                    op.ErrorMessage = "Refused: a Steam library is left as Steam keeps it.";
+                    return;
+                }
                 if (IsSymlink(op.SourcePath))
                 {
                     op.Status = OperationStatus.Failed;
@@ -804,7 +828,7 @@ namespace RetroArr.Core.Games
 
         // For the entries whose main file lies in the folder or below it, or is a playlist or cue in a folder above
         // that lists files from here, the entries taking each file along: the main file and what it resolves to
-        private static Dictionary<string, HashSet<int>> FileOwners(IEnumerable<Game> library, string folder)
+        private static Dictionary<string, HashSet<int>> FileOwners(IEnumerable<Game> library, string folder, Dictionary<string, ILookup<string, string>> listings)
         {
             var owners = new Dictionary<string, HashSet<int>>(PathComparer);
             foreach (var game in library)
@@ -815,7 +839,7 @@ namespace RetroArr.Core.Games
                     var listsFromAbove = Path.GetExtension(main).ToLowerInvariant() is ".m3u" or ".cue" or ".gdi"
                         && IsPathWithinRoot(folder, Path.GetDirectoryName(Path.GetFullPath(main))!);
                     if ((!IsPathWithinRoot(main, folder) && !listsFromAbove) || !File.Exists(main)) continue;
-                    foreach (var file in FileSetResolver.Resolve(Path.GetFullPath(main)).AllFiles)
+                    foreach (var file in FileSetResolver.Resolve(Path.GetFullPath(main), listings).AllFiles)
                     {
                         var key = Path.GetFullPath(file);
                         if (!owners.TryGetValue(key, out var ids)) owners[key] = ids = new HashSet<int>();
@@ -837,8 +861,8 @@ namespace RetroArr.Core.Games
             return (paths, games);
         }
 
-        // An entry other than the given one whose path is the folder or lies below it
-        private static Game? EntryIn((string[] Paths, Game[] Games) places, string folder, int? except)
+        // An entry, none of the excepted ones, whose path is the folder or lies below it
+        private static Game? EntryIn((string[] Paths, Game[] Games) places, string folder, Func<Game, bool>? except)
         {
             var root = FullPath(folder)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             if (root == null) return null;
@@ -852,7 +876,7 @@ namespace RetroArr.Core.Games
             for (; i < places.Paths.Length && places.Paths[i].StartsWith(root, PathComparison); i++)
             {
                 var path = places.Paths[i];
-                if ((path.Length == root.Length || path[root.Length] == Path.DirectorySeparatorChar) && places.Games[i].Id != except)
+                if ((path.Length == root.Length || path[root.Length] == Path.DirectorySeparatorChar) && except?.Invoke(places.Games[i]) != true)
                     return places.Games[i];
             }
             return null;
@@ -1020,6 +1044,15 @@ namespace RetroArr.Core.Games
             return settings.FolderPath;
         }
 
+        // Below its platform folder in one of the folders that only hold games: "gog/downloads/Game"
+        private static bool InContainer(string path, string root) =>
+            Path.GetRelativePath(root, path).Split(Path.DirectorySeparatorChar).Skip(1).SkipLast(1).Any(MediaScannerService.IsContainer);
+
+        // Steam finds its games only where it put them
+        private static bool InSteamLibrary(string path) =>
+            path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Contains("steamapps", StringComparer.OrdinalIgnoreCase)
+            || Directory.Exists(Path.Combine(path, "steamapps"));
+
         private static string NormalizePath(string path)
         {
             return path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -1102,6 +1135,7 @@ namespace RetroArr.Core.Games
                 yield return platform.BatoceraFolderName;
         }
 
+        // moving: the games that are about to move, to look for the BIOS files they leave behind instead
         private static void CheckOrphansInDir(
             string platformDir,
             Platform platform,
@@ -1109,33 +1143,39 @@ namespace RetroArr.Core.Games
             ILookup<string?, string> mainsIn,
             HashSet<string> looked,
             List<StructureIssue> issues,
-            ResortScanRequest? request)
+            ResortScanRequest? request,
+            HashSet<int?>? moving = null)
         {
             if (request?.PlatformId.HasValue == true && request.PlatformId.Value != platform.Id)
                 return;
             var dir = FullPath(platformDir);
             if (dir == null || !looked.Add(dir)) return;
+            var bios = moving != null;
 
             try
             {
-                // What no game is or lies in, and that is no media, metadata or update folder (images/, gamelist.xml)
+                // What no game is or lies in, and that is no media, metadata, update or empty folder (images/, gamelist.xml)
                 var loose = Directory.GetDirectories(platformDir).Select(e => (Path: e, IsFolder: true))
                     .Concat(Directory.GetFiles(platformDir).Select(e => (Path: e, IsFolder: false)))
-                    .Where(e => !MediaScannerService.IsNoGame(e.Path, e.IsFolder, platform) && EntryIn(places, e.Path, null) == null)
+                    .Where(e => (bios ? !e.IsFolder && MediaScannerService.IsBios(e.Path) : !MediaScannerService.IsNoGame(e.Path, e.IsFolder, platform))
+                        && EntryIn(places, e.Path, null) == null
+                        && (!e.IsFolder || Directory.EnumerateFiles(e.Path, "*", new EnumerationOptions { RecurseSubdirectories = true }).Any()))
                     .ToList();
                 if (loose.Count == 0) return;
+                if (moving != null && EntryIn(places, dir, g => moving.Contains(g.Id) || !(File.Exists(g.Path) || Directory.Exists(g.Path))) != null) return;
 
                 // Nor what a game lying here takes along: files named as it (the bin of its cue, its .sbi), the tracks of
-                // its cue and the discs of its playlist (Disc1/). Only descriptors are read, and only when it matters.
+                // its cue, the discs of its playlist (Disc1/) and the parts of its archive. Only descriptors are read, and only when it matters.
                 var mains = mainsIn[dir].ToList();
                 var stems = mains.Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 loose.RemoveAll(e => !e.IsFolder && stems.Contains(Path.GetFileNameWithoutExtension(e.Path)));
                 if (loose.Count > 0)
                 {
                     var taken = new HashSet<string>(PathComparer);
-                    foreach (var main in mains.Where(m => Path.GetExtension(m).ToLowerInvariant() is ".cue" or ".gdi" or ".m3u"))
+                    var listings = new Dictionary<string, ILookup<string, string>>(StringComparer.Ordinal);
+                    foreach (var main in mains.Where(m => Path.GetExtension(m).ToLowerInvariant() is ".cue" or ".gdi" or ".m3u" or ".rar"))
                     {
-                        foreach (var file in FileSetResolver.Resolve(main).CompanionFiles)
+                        foreach (var file in FileSetResolver.Resolve(main, listings).CompanionFiles)
                         {
                             var rest = IsPathWithinRoot(file, dir) ? Path.GetRelativePath(dir, file) : null;
                             if (!string.IsNullOrEmpty(rest) && rest != ".")
@@ -1155,11 +1195,13 @@ namespace RetroArr.Core.Games
                         PlatformName = platform.Name,
                         IssueType = IssueType.OrphanedFile,
                         RuleFailed = "",
-                        Description = $"{(isFolder ? "Folder" : "File")} exists in '{platform.Name}' library but is not linked to any game.",
+                        Description = bios ? "No game stays in this folder. The games may need this BIOS file, but it does not move with them. Move it by hand."
+                            : $"{(isFolder ? "Folder" : "File")} exists in '{platform.Name}' library but is not linked to any game.",
                         CurrentPath = entry,
                         ExpectedPath = string.Empty,
                         CurrentFolder = Path.GetFileName(platformDir),
-                        ProposedAction = OperationType.LinkOrphan
+                        ProposedAction = OperationType.LinkOrphan,
+                        IsBios = bios
                     });
                 }
             }
@@ -1286,7 +1328,7 @@ namespace RetroArr.Core.Games
 
             foreach (var (gf, currentFullPath) in files)
             {
-                if (InASet(gf, currentFullPath)) continue;
+                if (InASet(gf, currentFullPath) || InSteamLibrary(currentFullPath)) continue;
 
                 var currentFileName = Path.GetFileName(currentFullPath);
                 var stem = FileRenamer.Stem(currentFileName);

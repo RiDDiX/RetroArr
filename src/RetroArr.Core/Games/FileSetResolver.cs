@@ -222,6 +222,9 @@ namespace RetroArr.Core.Games
         // By the name alone, so an offline library gives the same answer
         internal static bool IsDiscFile(string? path) => _multiFileDiscExts.Contains(Path.GetExtension(path) ?? string.Empty);
 
+        // "Game.part1" is Game
+        internal static string WithoutPart(string stem) => Regex.Replace(stem, @"\.part\d+$", string.Empty, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
         private static FileSet ResolveSingleWithCompanions(string filePath, Dictionary<string, ILookup<string, string>>? listings)
         {
             var set = new FileSet { PrimaryFile = filePath, Type = FileSetType.Single };
@@ -239,6 +242,22 @@ namespace RetroArr.Core.Games
                     set.CompanionFiles.Add(Path.GetFullPath(sibling));
                 }
                 return set;
+            }
+
+            // The parts of a split installer (setup.exe, setup-1.bin, setup-1a.bin) or archive (Game.part1.rar, Game.part2.rar)
+            var (start, rest) = primaryExt.ToLowerInvariant() switch
+            {
+                ".exe" => (stem + "-", @"\A[0-9]+[a-z]?\.bin\z"),
+                ".rar" when WithoutPart(stem) != stem => (WithoutPart(stem) + ".part", @"\A[0-9]+\.rar\z"),
+                _ => (null, "")
+            };
+            if (start != null && Directory.Exists(dir))
+            {
+                set.CompanionFiles.AddRange(Listing(dir, listings ?? new())
+                    .Where(s => s.Key.StartsWith(start, StringComparison.OrdinalIgnoreCase)).SelectMany(f => f)
+                    .Where(f => !f.Equals(filePath, StringComparison.OrdinalIgnoreCase)
+                        && Regex.IsMatch(Path.GetFileName(f)[start.Length..], rest, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                    .Select(Path.GetFullPath));
             }
 
             var companionExts = new[] { ".sub", ".sbi", ".ccd", ".img" };

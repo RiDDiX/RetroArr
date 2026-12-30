@@ -10,6 +10,8 @@ When launching a Windows `.exe` on Linux, RetroArr automatically detects the bes
 2. **Wine**: fallback if Proton is not available
 3. **Native**: for Linux-native binaries (ELF)
 
+A game installed with Wine (below `<prefix>/drive_c/`) runs with Wine in that prefix. Set to `proton`, it gets a new, empty prefix instead.
+
 You can override the runner per game via the **Export** dropdown on the game details page, or via the API:
 
 ```

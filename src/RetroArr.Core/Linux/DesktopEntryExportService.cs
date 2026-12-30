@@ -56,19 +56,21 @@ namespace RetroArr.Core.Linux
             if (string.IsNullOrEmpty(executablePath))
                 return "";
 
-            var isWindowsExe = executablePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+            var isMsi = executablePath.EndsWith(".msi", StringComparison.OrdinalIgnoreCase);
+            var isWindowsExe = isMsi || executablePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+            var command = isMsi ? $"msiexec /i \"{executablePath}\"" : $"\"{executablePath}\"";
 
             if (!string.IsNullOrEmpty(runnerPrefix))
             {
-                return $"{runnerPrefix} \"{executablePath}\"";
+                return $"{runnerPrefix} {command}";
             }
 
             if (isWindowsExe)
             {
-                return $"wine \"{executablePath}\"";
+                return $"wine {command}";
             }
 
-            return $"\"{executablePath}\"";
+            return command;
         }
 
         private static string EscapeDesktopValue(string value)

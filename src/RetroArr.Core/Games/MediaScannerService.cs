@@ -96,12 +96,12 @@ namespace RetroArr.Core.Games
         private static readonly Dictionary<string, PlatformRule> _platformRules = new(StringComparer.OrdinalIgnoreCase)
         {
             // ========== 3DO ==========
-            ["3do"] = new() { Extensions = new[] { ".iso", ".chd", ".cue", ".zip", ".7z" } },
+            ["3do"] = new() { Extensions = new[] { ".iso", ".chd", ".cue", ".zip", ".7z", ".m3u" } },
             // ========== Sony PlayStation ==========
             ["nintendo_switch"] = new() { Extensions = new[] { ".nsp", ".xci", ".nsz", ".xcz", ".nso", ".nro", ".nca", ".kip", ".zip", ".7z" } },
             ["switch"] = new() { Extensions = new[] { ".nsp", ".xci", ".nsz", ".xcz", ".nso", ".nro", ".nca", ".kip", ".zip", ".7z" } },
             ["switch2"] = new() { Extensions = new[] { ".nsp", ".xci", ".nsz", ".xcz", ".nso", ".nro", ".nca", ".kip", ".zip", ".7z" } },
-            ["ps4"] = new() { Extensions = new[] { ".ps4", ".m3u", ".lnk", ".zip", ".7z" }, IsFolderMode = true },
+            ["ps4"] = new() { Extensions = new[] { ".ps4", ".pkg", ".m3u", ".lnk", ".zip", ".7z" }, IsFolderMode = true },
             ["ps5"] = new() { Extensions = new[] { ".pkg", ".zip", ".7z" } },
             ["ps3"] = new() { Extensions = new[] { ".iso", ".pkg", ".bin", ".psn", ".squashfs", ".m3u", ".ps3", ".ps3dir", ".lnk", ".7z", ".zip", ".rar" }, IsFolderMode = true },
             ["ps2"] = new() { Extensions = new[] { ".iso", ".bin", ".cue", ".chd", ".cso", ".gz", ".mdf", ".nrg", ".img", ".dump", ".zip", ".7z" } },
@@ -109,9 +109,9 @@ namespace RetroArr.Core.Games
             ["psp"] = new() { Extensions = new[] { ".iso", ".cso", ".pbp", ".chd", ".elf", ".prx", ".zip", ".7z", ".squashfs" } },
             ["vita"] = new() { Extensions = new[] { ".vpk", ".mai", ".psvita", ".m3u", ".zip", ".7z" }, IsFolderMode = true },
             ["psvita"] = new() { Extensions = new[] { ".vpk", ".mai", ".psvita", ".m3u", ".zip", ".7z" }, IsFolderMode = true },
-            ["pc"] = new() { Extensions = new[] { ".iso", ".exe", ".zip", ".rar", ".7z", ".setup" }, IsFolderMode = true },
-            ["pc_windows"] = new() { Extensions = new[] { ".iso", ".exe", ".zip", ".rar", ".7z", ".setup" }, IsFolderMode = true },
-            ["windows"] = new() { Extensions = new[] { ".iso", ".exe", ".zip", ".rar", ".7z", ".setup" }, IsFolderMode = true },
+            ["pc"] = new() { Extensions = new[] { ".iso", ".exe", ".zip", ".rar", ".7z", ".setup", ".msi" }, IsFolderMode = true },
+            ["pc_windows"] = new() { Extensions = new[] { ".iso", ".exe", ".zip", ".rar", ".7z", ".setup", ".msi" }, IsFolderMode = true },
+            ["windows"] = new() { Extensions = new[] { ".iso", ".exe", ".zip", ".rar", ".7z", ".setup", ".msi" }, IsFolderMode = true },
             ["macos"] = new() { Extensions = new[] { ".dmg", ".pkg", ".app", ".zip", ".rar", ".7z" }, IsFolderMode = true },
             ["macintosh"] = new() { Extensions = new[] { ".dmg", ".pkg", ".app", ".zip", ".rar", ".7z" }, IsFolderMode = true },
             // ========== Microsoft Xbox ==========
@@ -130,7 +130,7 @@ namespace RetroArr.Core.Games
             ["gbc"] = new() { Extensions = new[] { ".gbc", ".gb", ".zip", ".7z" } },
             ["gba"] = new() { Extensions = new[] { ".gba", ".zip", ".7z" } },
             ["nds"] = new() { Extensions = new[] { ".nds", ".bin", ".zip", ".7z" } },
-            ["3ds"] = new() { Extensions = new[] { ".3ds", ".cia", ".cxi", ".cci", ".axf", ".elf", ".zip", ".7z" } },
+            ["3ds"] = new() { Extensions = new[] { ".3ds", ".cia", ".cxi", ".cci", ".axf", ".elf", ".zip", ".7z", ".3dsx", ".z3dsx", ".zcci", ".zcxi", ".zcia", ".bcci", ".bcxi", ".bcia" } },
             // ========== Sega ==========
             ["megadrive"] = new() { Extensions = new[] { ".md", ".gen", ".smd", ".bin", ".sg", ".zip", ".7z" } },
             ["mastersystem"] = new() { Extensions = new[] { ".sms", ".bin", ".zip", ".7z" } },
@@ -151,14 +151,14 @@ namespace RetroArr.Core.Games
             ["c64"] = new() { Extensions = new[] { ".d64", ".d81", ".t64", ".tap", ".crt", ".prg", ".m3u", ".zip", ".7z" } },
             // ========== NEC / PC Engine ==========
             ["pcengine"] = new() { Extensions = new[] { ".pce", ".bin", ".cue", ".chd", ".zip", ".7z" } },
-            ["pcenginecd"] = new() { Extensions = new[] { ".cue", ".chd", ".bin", ".iso", ".pce", ".ccd", ".img", ".zip", ".7z" } },
+            ["pcenginecd"] = new() { Extensions = new[] { ".cue", ".chd", ".bin", ".iso", ".pce", ".ccd", ".img", ".zip", ".7z", ".m3u" } },
             ["supergrafx"] = new() { Extensions = new[] { ".pce", ".sgx", ".cue", ".ccd", ".chd", ".zip", ".7z" } },
             // ========== Arcade ==========
             ["arcade"] = new() { Extensions = new[] { ".zip", ".7z" } },
             ["mame"] = new() { Extensions = new[] { ".zip", ".7z" } },
             ["fbneo"] = new() { Extensions = new[] { ".zip", ".7z" } },
             ["neogeo"] = new() { Extensions = new[] { ".zip", ".7z" } },
-            ["neogeocd"] = new() { Extensions = new[] { ".cue", ".chd", ".bin", ".iso", ".zip", ".7z" } },
+            ["neogeocd"] = new() { Extensions = new[] { ".cue", ".chd", ".bin", ".iso", ".zip", ".7z", ".m3u" } },
             ["cps1"] = new() { Extensions = new[] { ".zip", ".7z" } },
             ["cps2"] = new() { Extensions = new[] { ".zip", ".7z" } },
             ["cps3"] = new() { Extensions = new[] { ".zip", ".7z" } },
@@ -178,7 +178,7 @@ namespace RetroArr.Core.Games
             ["atari5200"] = new() { Extensions = new[] { ".a52", ".bin", ".rom", ".xfd", ".atr", ".atx", ".cdm", ".cas", ".car", ".xex", ".zip", ".7z" } },
             ["atari7800"] = new() { Extensions = new[] { ".a78", ".bin", ".zip", ".7z" } },
             ["jaguar"] = new() { Extensions = new[] { ".j64", ".jag", ".cue", ".cof", ".abs", ".cdi", ".rom", ".zip", ".7z" } },
-            ["jaguarcd"] = new() { Extensions = new[] { ".cue", ".chd", ".bin", ".iso", ".bigpimg", ".cdi", ".zip", ".7z" } },
+            ["jaguarcd"] = new() { Extensions = new[] { ".cue", ".chd", ".bin", ".iso", ".bigpimg", ".cdi", ".zip", ".7z", ".m3u" } },
             ["lynx"] = new() { Extensions = new[] { ".lnx", ".bll", ".lyx", ".o", ".zip", ".7z" } },
             ["atarist"] = new() { Extensions = new[] { ".st", ".stx", ".msa", ".dim", ".ipf", ".m3u", ".zip", ".7z" } },
             // ========== Handhelds ==========
@@ -190,8 +190,8 @@ namespace RetroArr.Core.Games
             ["ngpc"] = new() { Extensions = new[] { ".ngc", ".ngp", ".zip", ".7z" } },
             ["supervision"] = new() { Extensions = new[] { ".sv", ".bin", ".zip", ".7z" } },
             // ========== Computer (missing platforms) ==========
-            ["cd32"] = new() { Extensions = new[] { ".iso", ".cue", ".chd", ".bin", ".zip", ".7z" } },
-            ["amigacd32"] = new() { Extensions = new[] { ".iso", ".cue", ".chd", ".bin", ".zip", ".7z" } },
+            ["cd32"] = new() { Extensions = new[] { ".iso", ".cue", ".chd", ".bin", ".zip", ".7z", ".m3u" } },
+            ["amigacd32"] = new() { Extensions = new[] { ".iso", ".cue", ".chd", ".bin", ".zip", ".7z", ".m3u" } },
             ["vic20"] = new() { Extensions = new[] { ".prg", ".crt", ".d64", ".d81", ".tap", ".t64", ".a0", ".b0", ".m3u", ".zip", ".7z" } },
             ["c20"] = new() { Extensions = new[] { ".prg", ".crt", ".d64", ".d81", ".tap", ".t64", ".a0", ".b0", ".m3u", ".zip", ".7z" } },
             ["zxspectrum"] = new() { Extensions = new[] { ".tzx", ".tap", ".z80", ".sna", ".dsk", ".rzx", ".scl", ".trd", ".zip", ".7z" } },
@@ -217,7 +217,7 @@ namespace RetroArr.Core.Games
             ["atari800"] = new() { Extensions = new[] { ".xfd", ".atr", ".atx", ".cdm", ".cas", ".bin", ".a52", ".xex", ".zip", ".7z", ".car", ".rom" } },
             ["xegs"] = new() { Extensions = new[] { ".xfd", ".atr", ".atx", ".cdm", ".cas", ".bin", ".a52", ".xex", ".zip", ".7z", ".car", ".dsk", ".rom" } },
             // ========== NEC (additional) ==========
-            ["pcfx"] = new() { Extensions = new[] { ".cue", ".chd", ".bin", ".iso", ".7z", ".ccd", ".toc", ".zip" } },
+            ["pcfx"] = new() { Extensions = new[] { ".cue", ".chd", ".bin", ".iso", ".7z", ".ccd", ".toc", ".zip", ".m3u" } },
             // ========== Arcade (additional) ==========
             ["hbmame"] = new() { Extensions = new[] { ".zip", ".7z" } },
             ["neogeo64"] = new() { Extensions = new[] { ".zip", ".7z" } },
@@ -229,7 +229,7 @@ namespace RetroArr.Core.Games
             // ========== Classic Consoles ==========
             ["colecovision"] = new() { Extensions = new[] { ".col", ".rom", ".bin", ".zip", ".7z" } },
             ["intellivision"] = new() { Extensions = new[] { ".int", ".rom", ".bin", ".zip", ".7z" } },
-            ["cdi"] = new() { Extensions = new[] { ".cdi", ".chd", ".iso", ".cdr", ".cue", ".gdi", ".nrg", ".toc", ".zip", ".7z" } },
+            ["cdi"] = new() { Extensions = new[] { ".cdi", ".chd", ".iso", ".cdr", ".cue", ".gdi", ".nrg", ".toc", ".zip", ".7z", ".m3u" } },
             ["channelf"] = new() { Extensions = new[] { ".chf", ".bin", ".zip", ".7z", ".rom" } },
             ["o2em"] = new() { Extensions = new[] { ".bin", ".zip", ".7z" } },
             ["odyssey2"] = new() { Extensions = new[] { ".bin", ".zip", ".7z" } },
@@ -321,7 +321,7 @@ namespace RetroArr.Core.Games
             .Where(r => r.Extensions != null)
             .SelectMany(r => r.Extensions)
             .Distinct()
-            .Where(ext => !ext.Equals(".bin", StringComparison.OrdinalIgnoreCase)) // Exclude .bin from Auto-Scan (too generic, matches system files)
+            .Except(new[] { ".bin", ".json", ".dat", ".lst", ".wav" }, StringComparer.OrdinalIgnoreCase) // Too generic for Auto-Scan (matches system files)
             .ToArray();
 
         // 2. Exclusion Rules (Global Blacklist)
@@ -356,12 +356,15 @@ namespace RetroArr.Core.Games
             // System & Libraries
             ".ds_store", ".db", ".sqlite", ".sqlite3",
             ".dll", ".so", ".lib", ".a", ".bin", ".dat", ".bak",
-            ".tmp", ".temp", ".cache", ".thumbs"
+            ".tmp", ".temp", ".cache", ".thumbs",
+
+            // What Steam keeps beside its games in steamapps
+            ".acf", ".vdf"
         };
 
         // Long names of junk count anywhere: "Uninstaller.exe", "GameOverlayUI.exe", "Firmwares", "UnityCrashHandler32.exe"
         private static readonly Regex _junkNameParts = new(
-            "steam_api|crashpad|crashhandler|unins000|uninstall|config|dxsetup|redist|firmware|retroarch|overlay",
+            "steam_api|crashpad|crashhandler|unins000|uninstall|config|dxsetup|redist|physx|firmware|retroarch|overlay",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         // Short ones only as a word of their own, camel case split first: "Mono.Posix.dll", "MonoGame.Framework.dll" and
@@ -378,13 +381,21 @@ namespace RetroArr.Core.Games
         private static readonly Regex _dlcMarker = new("dlc", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
         private static readonly Regex _switchTitleId = new(@"\[01[0-9A-Fa-f]{10}([0-9A-Fa-f]{4})\]", RegexOptions.Compiled);
 
+        // System ROMs the emulators ask for by name; the game serials next to them (SCUS, SLES, SCPS) are games
+        private static readonly Regex _biosNames = new(
+            @"^(?:neogeo|neocdz?|panafz(?:1j?|10)|dc_(?:boot|flash)|cdimono[12]|scph-?\d{3,5}[a-z]?|ps2-\d{4}[a-z]{1,2}(?:-[\d-]+)?|syscard[1-3]|disksys|sega_10[01]"
+            + @"|mpr-(?:17933|18811-mx1|19367-mx1)|lynxboot|psxonpsp660|ps1_rom|firmware|.*(?<!\p{L})bios(?!\p{L}).*)$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
         private static readonly HashSet<string> _filenameBlacklist = new(StringComparer.OrdinalIgnoreCase)
         {
             "steam_api.dll", "steam_api64.dll", "openvr_api.dll", "nvapi.dll", "nvapi64.dll",
             "d3dcompiler_47.dll", "d3dcompiler_43.dll", "xinput1_3.dll", "xinput9_1_0.dll",
             "msvcp140.dll", "vcruntime140.dll", "unityplayer.dll", "crashpad_handler.exe", "unitycrashhandler64.exe",
             "unins000.exe", "uninstall.exe", "update.exe", "updater.exe", "config.exe", "settings.exe",
-            "wmplayer.exe"
+            "wmplayer.exe",
+            // .md is a Mega Drive ROM too
+            "readme.md", "changelog.md", "license.md", "contributing.md"
         };
 
         private static readonly HashSet<string> _folderBlacklist = new(StringComparer.OrdinalIgnoreCase)
@@ -396,8 +407,14 @@ namespace RetroArr.Core.Games
             "windows", "system32", "syswow64", "Microsoft.NET", "Framework", "Framework64", "Internet Explorer", "Accessories", "Windows NT", "INF", "WinSxS", "SysARM32", "Sysnative", "command",
             "retroarch", "autoconfig", "assets", "overlays", "database", "cursors", "cheats", "filters", "libretro", "thumbnails", "config", "remaps", "playlists", "cores", "screenshots",
             "images", "videos", "manuals", "snaps", "marquees", "wheels", "boxart", "fanart",
+            "bios", "firmware", "saves", "savestates", "states", "textures",
             "z:", "d:"
         };
+
+        // What Steam keeps beside its games: Proton builds, runtimes, mods and unfinished downloads. "Proton Pulse" is a game.
+        private static readonly Regex _steamFolders = new(
+            @"^(?:workshop|downloading|steamworks shared|steamlinuxruntime.*|proton (?:- experimental|hotfix|[0-9]+\.[0-9].*))$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         // A folder that holds no game: media (also the scrapers' downloaded_images/ and media/), tools, hidden, NAS system folders
         public static bool IsIgnoredFolder(string name) => _folderBlacklist.Contains(name) || IsIgnoredEntry(name)
@@ -407,6 +424,8 @@ namespace RetroArr.Core.Games
         {
             "common", "steamapps", "games", "juegos", "roms", "emulators", "others", "downloads", "library", "biblioteca", "collection"
         };
+
+        internal static bool IsContainer(string folder) => _containerNames.Contains(folder);
 
         private static readonly HashSet<string> _supplementaryFolderNames = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -451,6 +470,19 @@ namespace RetroArr.Core.Games
 
         private static readonly HashSet<string> _archiveExtensions = new(StringComparer.OrdinalIgnoreCase) { ".zip", ".7z", ".rar" };
 
+        private static bool IsArchive(string file) => _archiveExtensions.Contains(Path.GetExtension(file));
+
+        // An .msi only ever installs
+        private static bool IsMsi(string file) => file.EndsWith(".msi", StringComparison.OrdinalIgnoreCase);
+
+        // An archive beside the game is an extra of it, however large. A file without an extension counts as the game
+        // only when it can run: a LICENSE is none. An .msi beside an .exe comes with the game (PhysX.msi).
+        private List<string> WithoutExtras(List<string> files)
+        {
+            if (files.Any(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))) files = files.Where(f => !IsMsi(f)).ToList();
+            return files.Any(f => !IsArchive(f) && (Path.GetExtension(f).Length > 0 || IsExecutableBinary(f))) ? files.Where(f => !IsArchive(f)).ToList() : files;
+        }
+
         // NAS and OS bookkeeping folders; names starting with a dot are skipped as well.
         private static readonly HashSet<string> _ignoredEntryNames = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -477,6 +509,13 @@ namespace RetroArr.Core.Games
             }
             return fallback;
         }
+
+        // What a game on a computer can start with: what the scan looks for on the platform, but no archive and no .msi,
+        // and the scripts and files Linux games start with. A platform that takes any file goes by the PC's.
+        internal static bool StartsAGame(string file, Platform platform) =>
+            !IsArchive(file) && !IsMsi(file)
+            && (ResolveRuleForPlatform(platform, _platformRules["pc"]).Extensions ?? _platformRules["pc"].Extensions)
+                .Concat(new[] { ".bat", ".cmd", ".AppImage", ".sh", ".x86_64" }).Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase);
 
         internal static List<string> LibraryRoots(MediaSettings settings)
         {
@@ -768,7 +807,7 @@ namespace RetroArr.Core.Games
         private static bool IsIgnoredEntry(string name) => name.StartsWith('.') || _ignoredEntryNames.Contains(name);
 
         // What a platform folder holds besides its games: bookkeeping, media and update folders (images/, Updates/, and
-        // the scrapers' downloaded_images/ and media/), and files of a kind none of its games is (gamelist.xml, covers)
+        // the scrapers' downloaded_images/ and media/), BIOS files, and files of a kind none of its games is (gamelist.xml, covers)
         internal static bool IsNoGame(string path, bool isFolder, Platform platform)
         {
             var name = Path.GetFileName(path);
@@ -776,10 +815,15 @@ namespace RetroArr.Core.Games
             if (isFolder)
                 return _folderBlacklist.Contains(name) || _supplementaryFolderNames.Contains(name)
                     || name.StartsWith("downloaded_", StringComparison.OrdinalIgnoreCase) || name.Equals("media", StringComparison.OrdinalIgnoreCase);
+            if (IsBios(name)) return true;
             var ext = Path.GetExtension(name);
             return _globalBlacklist.Contains(ext)
                 && ResolveRuleForPlatform(platform, _platformRules["default"]).Extensions?.Contains(ext, StringComparer.OrdinalIgnoreCase) != true;
         }
+
+        // Atari 5200's is asked for as 5200.rom; the number alone may be a game
+        internal static bool IsBios(string file) => _biosNames.IsMatch(Path.GetFileNameWithoutExtension(file))
+            || Path.GetFileName(file).Equals("5200.rom", StringComparison.OrdinalIgnoreCase);
 
         private static bool HasEntries(string folder) =>
             Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any(e => !IsIgnoredEntry(Path.GetFileName(e)));
@@ -854,6 +898,7 @@ namespace RetroArr.Core.Games
             public string? Region { get; set; }
             public string? Languages { get; set; }
             public string? Revision { get; set; }
+            public List<string>? Files { get; set; } // the whole set, when Path is a file
         }
 
         private readonly ReviewItemService? _reviewService;
@@ -1296,10 +1341,10 @@ namespace RetroArr.Core.Games
         private async Task<int> ScanFolderModeAsync(string rootPath, PlatformRule rule, List<Game> existingGames, string platformKey, GameMetadataService metadataService, System.Threading.CancellationToken ct)
         {
             var candidates = new List<GameCandidate>();
-            string[] directories;
+            List<string> directories;
             try
             {
-                directories = Directory.GetDirectories(rootPath);
+                directories = Directory.GetDirectories(rootPath).ToList();
             }
             catch (Exception ex)
             {
@@ -1314,12 +1359,15 @@ namespace RetroArr.Core.Games
             if (scanPlatDef != null) scanPlatformId = scanPlatDef.Id;
             var byTitle = TitlesOn(existingGames, scanPlatformId);
             var pc = _pcPlatformKeys.Contains(platformKey);
+            var inRoot = directories.Count;
+            (string[], int[])? libraryPaths = null;
 
-            foreach (var dir in directories)
+            for (var i = 0; i < directories.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
+                var dir = directories[i];
                 var folderName = Path.GetFileName(dir);
-                if (_folderBlacklist.Contains(folderName) || folderName.StartsWith(".")) continue;
+                if (IsBlacklistedFolder(new DirectoryInfo(dir))) continue;
                 if (_supplementaryFolderNames.Contains(folderName))
                 {
                     Log($"[Scanner] Skipping supplementary folder (will scan later): {folderName}");
@@ -1328,6 +1376,15 @@ namespace RetroArr.Core.Games
 
                 try
                 {
+                    // A container holds games and is none itself. One of its folders that holds a game of the library,
+                    // which the file scan finds in there, is no game either.
+                    if (_containerNames.Contains(folderName))
+                    {
+                        directories.AddRange(Directory.GetDirectories(dir));
+                        continue;
+                    }
+                    if (i >= inRoot && AnyOtherUnder(libraryPaths ??= SortedPaths(existingGames), 0, dir)) continue;
+
                     // Advanced Scanner Logic V2: Find the best executable in the folder structure. A console's is
                     // only looked for once the folder is no game's in the library.
                     var (bestExePath, isInstaller) = pc ? FindBestExecutable(dir, rule.Extensions, isExternal: false) : (null, false);
@@ -1343,7 +1400,7 @@ namespace RetroArr.Core.Games
                     var (cleanName, serial) = _titleCleaner.CleanGameTitle(baseFolderName);
                     
                     // Same title on a different platform OR a different region is a separate game
-                    var existingGame = HoldingGame(byTitle[cleanName], existingGames, g => g.Title.Equals(cleanName, StringComparison.OrdinalIgnoreCase) &&
+                    var existingGame = HoldingGame(byTitle[cleanName], existingGames, dir, g => g.Title.Equals(cleanName, StringComparison.OrdinalIgnoreCase) &&
                         (scanPlatformId == 0 || g.PlatformId == scanPlatformId) &&
                         SameRegion(g.Region, region));
                     if (existingGame == null)
@@ -1401,12 +1458,14 @@ namespace RetroArr.Core.Games
 
                 foreach (var file in allFiles)
                 {
-                    bool isAllowedByPlatform = allowedExtensions?.Contains(file.Extension, StringComparer.OrdinalIgnoreCase) == true;
+                    // PlayStation dumps start with eboot.bin, but only the PS3 rule lists .bin
+                    bool isEboot = file.Name.Equals("eboot.bin", StringComparison.OrdinalIgnoreCase) && allowedExtensions?.Contains(".exe") != true;
+                    bool isAllowedByPlatform = isEboot || allowedExtensions?.Contains(file.Extension, StringComparer.OrdinalIgnoreCase) == true;
                     if (allowedExtensions != null && !isAllowedByPlatform) continue;
                     if (!isAllowedByPlatform && _globalBlacklist.Contains(file.Extension)) continue;
 
                     int score = 0;
-                    bool isInstaller = false;
+                    bool isInstaller = IsMsi(file.Name);
                     string name = Path.GetFileNameWithoutExtension(file.Name).ToLowerInvariant();
                     if (string.IsNullOrEmpty(name)) name = file.Name.ToLowerInvariant(); // Support extensionless files (v0.4.2)
                     string folderName = file.Directory?.Name.ToLowerInvariant() ?? "";
@@ -1428,6 +1487,7 @@ namespace RetroArr.Core.Games
                     {
                         score += 50;
                     }
+                    if (isEboot) score += 150;
 
                     // 4. Installer/Config Penalty (-50)
                     if (name.Contains("launch") || name.Contains("settings") || name.Contains("server") || 
@@ -1448,6 +1508,9 @@ namespace RetroArr.Core.Games
                     
                     candidates.Add((file, score, isInstaller));
                 }
+
+                var games = WithoutExtras(candidates.Select(c => c.File.FullName).ToList()).ToHashSet();
+                candidates.RemoveAll(c => !games.Contains(c.File.FullName));
 
                 if (!candidates.Any()) return (null, false);
 
@@ -1546,11 +1609,15 @@ namespace RetroArr.Core.Games
 
                 // recurse for rom dirs, root only for folder-mode so patches inside a game stay attached
                 int maxDepth = rule.IsFolderMode ? 0 : 4;
-                DiscoverFilesHierarchical(new DirectoryInfo(rootPath), extensionsToUse, validFilesByFolder, ct, 0, maxDepth);
+                DiscoverFilesHierarchical(new DirectoryInfo(rootPath), extensionsToUse, validFilesByFolder, ct, 0, maxDepth, rule.IsFolderMode);
 
                 Log($"[FileMode] Discovery phase finished. Found {validFilesByFolder.Count} candidate folders items. Applying clustering...");
 
                 var byTitle = TitlesOn(existingGames, fileScanPlatformId);
+                var gamesByPath = _gamePaths.GetValue(existingGames, games => new GamePaths(games));
+                // A library root or a platform folder is no game's folder: what lies loose in it is a game by its name
+                var rootIsShared = Roots.Any(r => SamePath(r, rootPath))
+                    || PlatformDefinitions.AllPlatforms.Any(p => p.MatchesFolderName(new DirectoryInfo(rootPath).Name));
                 // Each folder is read once for the same-stem files of all the disc images in it
                 var listings = new Dictionary<string, ILookup<string, string>>(StringComparer.Ordinal);
                 foreach (var folderEntry in validFilesByFolder)
@@ -1569,8 +1636,8 @@ namespace RetroArr.Core.Games
                     // Check if ANY file in the folder has an extension that skips clustering
                     bool hasNoClusterExtension = filePaths.Any(f => _noClusterExtensions.Contains(Path.GetExtension(f)));
 
-                    // LOGIC SWITCH: If it's a container, a console platform, or has "No-Cluster" extensions, DO NOT cluster.
-                    if (isContainer || isConsole || hasNoClusterExtension)
+                    // LOGIC SWITCH: If it's a container, a console platform, a shared root, or has "No-Cluster" extensions, DO NOT cluster.
+                    if (isContainer || isConsole || hasNoClusterExtension || (rootIsShared && SamePath(folderPath, rootPath)))
                     {
                         // Pair multi-file ROMs (cue+bin, gdi+bins, m3u+cues,
                         // identical-stem siblings) into one candidate.
@@ -1580,52 +1647,62 @@ namespace RetroArr.Core.Games
                                 ".m3u" => 0,
                                 ".cue" => 1,
                                 ".gdi" => 2,
-                                _ => 3
+                                _ => IsArchive(f) ? 5 : IsMsi(f) ? 4 : 3
                             })
                             .ToList();
                         var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                         var byStem = orderedPaths.ToLookup(f => Path.GetFileNameWithoutExtension(f), StringComparer.OrdinalIgnoreCase);
+                        var folderTitle = _titleCleaner.CleanGameTitle(folderName).Title;
+                        var images = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
                         foreach (var filePath in orderedPaths)
                         {
                             if (claimed.Contains(filePath)) continue;
 
                             var fileSet = FileSetResolver.Resolve(filePath, listings);
-                            foreach (var member in fileSet.AllFiles)
-                                claimed.Add(Path.GetFullPath(member));
+                            var members = fileSet.AllFiles.Select(m => Path.GetFullPath(m)).ToList();
 
                             // Catches formats FileSetResolver doesn't model
                             // (.iso+.mds, .ccd+.img+.sub) by exact stem match.
                             var stem = Path.GetFileNameWithoutExtension(filePath);
-                            if (!string.IsNullOrEmpty(stem))
-                            {
-                                foreach (var sibling in byStem[stem])
-                                {
-                                    if (!sibling.Equals(filePath, StringComparison.OrdinalIgnoreCase)) claimed.Add(sibling);
-                                }
-                            }
+                            if (!string.IsNullOrEmpty(stem)) members.AddRange(byStem[stem]);
+                            claimed.UnionWith(members);
 
-                            var rawFileName = Path.GetFileNameWithoutExtension(filePath);
+                            var rawFileName = FileSetResolver.WithoutPart(stem);
                             if (string.IsNullOrEmpty(rawFileName)) rawFileName = Path.GetFileName(filePath);
 
                             var (fileRegion, fileLangs, fileRevision) = TitleCleanerService.ExtractFilenameMetadata(rawFileName);
                             var (cleanTitle, serial) = _titleCleaner.CleanGameTitle(rawFileName);
+                            if (cleanTitle.Length == 0) cleanTitle = rawFileName; // "setup.exe"
 
-                            if (HoldingGame(byTitle[cleanTitle], existingGames, g => g.Title.Equals(cleanTitle, StringComparison.OrdinalIgnoreCase) &&
+                            // When all images in a folder have the folder's title, it belongs to that game, and an archive
+                            // with another title is an extra of it (manual, patch). This never applies to a platform folder.
+                            if (!IsArchive(filePath)) images.Add(cleanTitle);
+                            else if (images.Count == 1 && images.Contains(folderTitle) && !images.Contains(cleanTitle) && !SamePath(folderPath, rootPath))
+                            {
+                                Log($"[Scanner] Skipping '{filePath}': an extra in the folder of '{folderTitle}'");
+                                continue;
+                            }
+
+                            // A game in the library that has one of the files keeps it
+                            var gamePath = members.FirstOrDefault(m => gamesByPath.At(m) != null) ?? filePath;
+
+                            if (HoldingGame(byTitle[cleanTitle], existingGames, gamePath, g => g.Title.Equals(cleanTitle, StringComparison.OrdinalIgnoreCase) &&
                                 (fileScanPlatformId == 0 || g.PlatformId == fileScanPlatformId) &&
-                                SameRegion(g.Region, fileRegion)) == null)
+                                SameRegion(g.Region, fileRegion), members) == null)
                             {
                                 var candidate = new GameCandidate 
                                 { 
                                     Title = cleanTitle, 
-                                    Path = filePath,
+                                    Path = gamePath,
                                     PlatformKey = platformKey == "default" ? _titleCleaner.GetPlatformFromExtension(Path.GetExtension(filePath)) : platformKey, 
                                     Serial = serial,
-                                    ExecutablePath = filePath,
-                                    IsInstaller = false,
+                                    ExecutablePath = gamePath,
+                                    IsInstaller = !isConsole && (IsMsi(filePath) || stem.Contains("setup", StringComparison.OrdinalIgnoreCase) || stem.Contains("install", StringComparison.OrdinalIgnoreCase)),
                                     Region = fileRegion,
                                     Languages = fileLangs,
-                                    Revision = fileRevision
+                                    Revision = fileRevision,
+                                    Files = members
                                 };
 
                                 // Ambiguity Resolution for ISO/BIN/PKG in console mode too
@@ -1776,7 +1853,7 @@ namespace RetroArr.Core.Games
             return await ProcessCandidatesBatchAsync(candidates, existingGames, metadataService, ct);
         }
 
-        private void DiscoverFilesHierarchical(DirectoryInfo root, string[]? allowedExtensions, Dictionary<string, List<string>> results, System.Threading.CancellationToken ct, int currentDepth, int maxDepth)
+        private void DiscoverFilesHierarchical(DirectoryInfo root, string[]? allowedExtensions, Dictionary<string, List<string>> results, System.Threading.CancellationToken ct, int currentDepth, int maxDepth, bool foldersAreGames)
         {
             ct.ThrowIfCancellationRequested();
 
@@ -1784,15 +1861,16 @@ namespace RetroArr.Core.Games
 
             bool isContainer = _containerNames.Contains(root.Name);
 
-            // Intelligence: If we are in a "Bridge" (Container) folder, allow deeper scan
+            // Intelligence: If we are in a "Bridge" (Container) folder, allow deeper scan. Where folders are games,
+            // the folder scan takes those in it, and only its loose files are left.
             if (isContainer)
             {
-                maxDepth += 2;
+                maxDepth = foldersAreGames ? currentDepth : maxDepth + 2;
             }
 
             if (currentDepth > maxDepth) return;
 
-            if (currentDepth > 0 && (root.Name.StartsWith(".") || _folderBlacklist.Contains(root.Name) || IsMetadataSubfolder(root.Name))) return;
+            if (currentDepth > 0 && (IsBlacklistedFolder(root) || IsMetadataSubfolder(root.Name))) return;
             if (_supplementaryFolderNames.Contains(root.Name)) return;
 
             try
@@ -1832,7 +1910,7 @@ namespace RetroArr.Core.Games
                     if (TitleCleanerService.IsContainerExtension(Path.GetExtension(subDir.Name)))
                         continue;
 
-                    DiscoverFilesHierarchical(subDir, allowedExtensions, results, ct, currentDepth + 1, maxDepth);
+                    DiscoverFilesHierarchical(subDir, allowedExtensions, results, ct, currentDepth + 1, maxDepth, foldersAreGames);
                 }
             }
             catch { /* Skip permission errors */ }
@@ -1844,11 +1922,11 @@ namespace RetroArr.Core.Games
             var candidates = new List<(string FilePath, int Score, bool IsInstaller)>();
             var root = new DirectoryInfo(folderPath);
 
-            foreach (var filePath in filePaths)
+            foreach (var filePath in WithoutExtras(filePaths))
             {
                 var file = new FileInfo(filePath);
                 int score = 0;
-                bool isInstaller = false;
+                bool isInstaller = IsMsi(filePath);
                 string name = Path.GetFileNameWithoutExtension(file.Name).ToLowerInvariant();
                 if (string.IsNullOrEmpty(name)) name = file.Name.ToLowerInvariant();
                 
@@ -2010,12 +2088,12 @@ namespace RetroArr.Core.Games
             return generics.Any(g => name.Equals(g, StringComparison.OrdinalIgnoreCase) || name.Contains(g, StringComparison.OrdinalIgnoreCase));
         }
         
-        internal static bool IsBlacklistedFile(string fileName, bool isExternal)
+        public static bool IsBlacklistedFile(string fileName, bool isExternal)
         {
             if (string.IsNullOrEmpty(fileName)) return false;
 
             // 1. Exact Filename Blacklist
-            if (_filenameBlacklist.Contains(fileName)) return true;
+            if (_filenameBlacklist.Contains(fileName) || IsBios(fileName)) return true;
 
             // 2. Keyword Blacklist
             if (_junkNameParts.IsMatch(fileName) || _junkWords.IsMatch(_camelCase.Replace(fileName, " "))) return true;
@@ -2051,14 +2129,15 @@ namespace RetroArr.Core.Games
 
         private bool IsBlacklistedFolder(DirectoryInfo dir)
         {
-             return _folderBlacklist.Contains(dir.Name) || dir.Name.StartsWith(".");
+             return _folderBlacklist.Contains(dir.Name) || dir.Name.StartsWith(".") || _steamFolders.IsMatch(dir.Name);
         }
+
+        internal TimeSpan BatchDelay = TimeSpan.FromMilliseconds(500);
 
         private async Task<int> ProcessCandidatesBatchAsync(List<GameCandidate> candidates, List<Game> existingGames, GameMetadataService metadataService, System.Threading.CancellationToken ct)
         {
             int added = 0;
             const int batchSize = 20;
-            const int delayMs = 500;
 
             Log($"Processing {candidates.Count} candidates in batches of {batchSize}...");
             ILookup<string, Game>? gamesByPath = null;
@@ -2183,7 +2262,7 @@ namespace RetroArr.Core.Games
 
                         // A file of a game in the library is no new lookup
                         lookedUp |= _gamePaths.GetValue(existingGames, games => new GamePaths(games)).At(candidate.Path) == null;
-                        if (await ProcessPotentialGame(candidate.Title, existingGames, metadataService, candidate.Path, candidate.PlatformKey, candidate.Serial, exePath, isInstaller, candidate.IsExternal, candidate.Region, candidate.Languages, candidate.Revision, listings))
+                        if (await ProcessPotentialGame(candidate.Title, existingGames, metadataService, candidate.Path, candidate.PlatformKey, candidate.Serial, exePath, isInstaller, candidate.IsExternal, candidate.Region, candidate.Languages, candidate.Revision, listings, candidate.Files))
                         {
                             added++;
                         }
@@ -2195,7 +2274,7 @@ namespace RetroArr.Core.Games
                     }
                 }
 
-                if (lookedUp && i + batchSize < candidates.Count) await Task.Delay(delayMs, ct);
+                if (lookedUp && i + batchSize < candidates.Count) await Task.Delay(BatchDelay, ct);
             }
             
             // The pages reload on it, so only for games added or linked; what else changed is announced when the scan ends
@@ -2206,9 +2285,11 @@ namespace RetroArr.Core.Games
         // A file matching a game in the library is that game's, and is left alone while the game may still have
         // its content. A game without a path takes the file, and so does one whose content is known to be gone
         // (the game was moved), but not while its library may be offline: the game comes back with it.
-        // titled: the games of the library with the file's title, in the library's order
-        private Game? HoldingGame(IEnumerable<Game> titled, List<Game> existingGames, Func<Game, bool> matches) =>
-            titled.Where(matches).FirstOrDefault(g => !string.IsNullOrEmpty(g.Path) && !Lost(g, existingGames));
+        // Nor does one hold its own file as long as its path is a folder of many games, see MergedGame.
+        // titled: the games of the library with the file's title, in the library's order; files: see Runs
+        private Game? HoldingGame(IEnumerable<Game> titled, List<Game> existingGames, string path, Func<Game, bool> matches, List<string>? files = null) =>
+            titled.Where(matches).FirstOrDefault(g => !string.IsNullOrEmpty(g.Path) && !Lost(g, existingGames)
+                && (SamePath(g.Path, path) || !Runs(g, path, files) || MergedGame(path, files, existingGames) != g));
 
         // The games of the platform (all with 0) by title, in the library's order, for a pass that only collects
         // files and leaves the library as it is
@@ -2331,13 +2412,60 @@ namespace RetroArr.Core.Games
                 for (var dir = Path.GetDirectoryName(Path.GetFullPath(path)); dir != null; dir = Path.GetDirectoryName(dir))
                 {
                     if (stops.Any(r => IsUnder(r, dir))) return null;
-                    var name = Path.GetFileName(dir);
-                    if (_containerNames.Contains(name) || PlatformDefinitions.AllPlatforms.Any(p => p.MatchesFolderName(name))) continue;
+                    if (IsShared(dir)) continue;
                     if (gameAt(dir) is { } owner) return owner;
                 }
             }
             catch (Exception ex) when (IsPathError(ex)) { }
             return null;
+        }
+
+        // By its name a platform folder or a container
+        private static bool IsShared(string dir)
+        {
+            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(dir));
+            return _containerNames.Contains(name) || PlatformDefinitions.AllPlatforms.Any(p => p.MatchesFolderName(name));
+        }
+
+        // Older versions made one game of everything in a platform folder or container and gave it that folder as its path.
+        // It is the game with the file it runs. When it runs none and has only the folder's name, it becomes the first one found there.
+        private Game? MergedGame(string? path, List<string>? files, List<Game> existingGames)
+        {
+            var paths = _gamePaths.GetValue(existingGames, games => new GamePaths(games));
+            if (string.IsNullOrEmpty(path) || FolderOwner(path, paths.At, WalkStops) != null) return null;
+            Game? merged = null;
+            for (var dir = Path.GetDirectoryName(Path.GetFullPath(path)); dir != null && merged == null; dir = Path.GetDirectoryName(dir))
+            {
+                merged = paths.At(dir);
+                if (WalkStops.Any(r => IsUnder(r, dir))) break;
+            }
+            if (merged == null || Runs(merged, path, files)) return merged;
+            return OnlyNamedAfterFolder(merged) && !RunsAGame(merged, paths) ? merged : null;
+        }
+
+        // Whether the game runs what lies at the path or another file of its set: the .bin of a .cue, a disc of a playlist.
+        // files: the set, read here when the caller has none.
+        private static bool Runs(Game game, string path, List<string>? files) =>
+            Within(game.ExecutablePath, path)
+            || (files ?? FileSetResolver.Resolve(path).AllFiles).Any(f => SamePath(f, game.ExecutablePath));
+
+        private bool OnlyNamedAfterFolder(Game game) =>
+            game.IgdbId is null or 0 && string.IsNullOrEmpty(game.MetadataSource) && !game.MetadataConfirmedByUser
+            && game.Title.Equals(_titleCleaner.CleanGameTitle(Path.GetFileName(Path.TrimEndingDirectorySeparator(game.Path!))).Title, StringComparison.OrdinalIgnoreCase);
+
+        // Whether the file a merged game runs is there, one the scan finds, and no other game's
+        private bool RunsAGame(Game merged, GamePaths paths)
+        {
+            var file = merged.ExecutablePath;
+            if (!Within(file, merged.Path) || !File.Exists(file)) return false;
+            var name = Path.GetFileName(file);
+            PlatformDefinitions.PlatformDictionary.TryGetValue(merged.PlatformId, out var platform);
+            var rule = platform != null ? ResolveRuleForPlatform(platform, _platformRules["default"]) : _platformRules["default"];
+            if (IsBlacklistedFile(name, merged.IsExternal) || (!IsRuleFile(name, rule, strict: false) && !name.Equals("eboot.bin", StringComparison.OrdinalIgnoreCase))) return false;
+            var folder = Path.GetRelativePath(merged.Path!, Path.GetDirectoryName(file)!).Split(Path.DirectorySeparatorChar)
+                .FirstOrDefault(f => f != "." && !_containerNames.Contains(f));
+            if (folder != null && (IsBlacklistedFolder(new DirectoryInfo(folder)) || _supplementaryFolderNames.Contains(folder))) return false;
+            return paths.At(file) == null && FolderOwner(file, paths.At, WalkStops) == null;
         }
 
         // Nothing at or above a library root or the Wine prefix owns what lies in them
@@ -2353,8 +2481,8 @@ namespace RetroArr.Core.Games
             return stops;
         }
 
-        // listings: the folders read for the file sets of a batch of files, see FileSetResolver.Resolve
-        private async Task<bool> ProcessPotentialGame(string gameTitle, List<Game> existingGames, GameMetadataService metadataService, string? localPath = null, string? platformKey = null, string? serial = null, string? executablePath = null, bool isInstaller = false, bool isExternal = false, string? region = null, string? languages = null, string? revision = null, Dictionary<string, ILookup<string, string>>? listings = null)
+        // listings: the folders read for the file sets of a batch of files, see FileSetResolver.Resolve; files: see Runs
+        private async Task<bool> ProcessPotentialGame(string gameTitle, List<Game> existingGames, GameMetadataService metadataService, string? localPath = null, string? platformKey = null, string? serial = null, string? executablePath = null, bool isInstaller = false, bool isExternal = false, string? region = null, string? languages = null, string? revision = null, Dictionary<string, ILookup<string, string>>? listings = null, List<string>? files = null)
         {
             Log($"[Scanner-Trace] Processing Candidate: '{localPath}' (Title: {gameTitle})");
             
@@ -2456,17 +2584,42 @@ namespace RetroArr.Core.Games
                 }
             }
 
-            if (existingByTitle != null && existingByTitle.IgdbId.HasValue && existingByTitle.IgdbId != 0)
+            var merged = MergedGame(localPath, files, existingGames);
+            if (existingByTitle != null && existingByTitle != merged) merged = null;
+            var unnamed = merged != null && OnlyNamedAfterFolder(merged);
+
+            if (merged == null && existingByTitle != null && existingByTitle.IgdbId.HasValue && existingByTitle.IgdbId != 0)
             {
                 return await UpdateExistingGamePaths(existingByTitle, existingGames, localPath, executablePath, isExternal, isInstaller, platformKey, region, languages, revision);
             }
 
-            Game? finalGame = await TryFetchMetadata(gameTitle, existingGames, metadataService, localPath, platformKey, serial, executablePath, isExternal, region);
+            // A merged game with a title of its own keeps that and its metadata
+            Game? finalGame = merged != null && !unnamed ? null
+                : await TryFetchMetadata(gameTitle, existingGames, metadataService, localPath, platformKey, serial, executablePath, isExternal, region);
 
             // TryFetchMetadata may have matched an existing game by IgdbId and already updated it.
             // In that case finalGame.Id > 0 - do not try to insert again.
             if (finalGame != null && finalGame.Id > 0)
                 return Linked(finalGame, localPath);
+
+            // Unless a game of the title the lookup found is there already
+            if (merged != null && !(finalGame != null && existingGames.Any(g => g != merged && g.PlatformId == merged.PlatformId
+                && g.Title.Equals(finalGame.Title, StringComparison.OrdinalIgnoreCase) && SameRegion(g.Region, region))))
+            {
+                Log($"[Scanner] '{merged.Title}' had all of {merged.Path}; now it is the game at {localPath}");
+                var runs = Within(merged.ExecutablePath, localPath) && RunsAGame(merged, _gamePaths.GetValue(existingGames, games => new GamePaths(games)));
+                if (!await UpdateGameAsync(merged, existingGames, g =>
+                {
+                    if (unnamed) { g.Title = gameTitle; FillFilenameMetadata(g, region, languages, revision); }
+                    g.Path = localPath;
+                    if (runs) return;
+                    g.ExecutablePath = executablePath;
+                    g.IsExternal = isExternal;
+                    if (isInstaller) g.Status = GameStatus.InstallerDetected;
+                    else if (g.Status == GameStatus.InstallerDetected) g.Status = GameStatus.Downloaded;
+                })) return false;
+                existingByTitle = merged;
+            }
 
             // Without a metadata match the game in the library keeps its own, and only takes the file
             if (finalGame == null && existingByTitle != null)
@@ -2865,6 +3018,13 @@ namespace RetroArr.Core.Games
             return true;
         }
 
+        private static bool AtOrBelow(string file, HashSet<string> places)
+        {
+            for (var path = file; path != null; path = Path.GetDirectoryName(path))
+                if (places.Contains(path)) return true;
+            return false;
+        }
+
         // At or below the folder
         private static bool Within(string? path, string? folder)
         {
@@ -3040,7 +3200,8 @@ namespace RetroArr.Core.Games
             }
         }
         
-        public async Task SyncGameFilesFromDisk(int gameId, string? gamePath, Dictionary<string, ILookup<string, string>>? listings = null)
+        // others: files and folders in the game's folder that are other games
+        public async Task SyncGameFilesFromDisk(int gameId, string? gamePath, Dictionary<string, ILookup<string, string>>? listings = null, HashSet<string>? others = null)
         {
             if (string.IsNullOrEmpty(gamePath) || gameId <= 0) return;
 
@@ -3084,6 +3245,7 @@ namespace RetroArr.Core.Games
                     foreach (var fi in rootDir.EnumerateFiles("*", SearchOption.AllDirectories).OrderBy(f => f.FullName, StringComparer.Ordinal))
                     {
                         if (fi.Name.StartsWith(".")) continue;
+                        if (others != null && AtOrBelow(fi.FullName, others)) continue;
                         var relativePath = GameFilePaths.StoredPathIn(gamePath, fi.FullName);
 
                         // Classify file type from path context
@@ -3163,7 +3325,8 @@ namespace RetroArr.Core.Games
                     var folder = GameFilePaths.FilesFolder(gamePath);
                     var read = new HashSet<string>(files.Select(f => f.RelativePath));
                     files.AddRange((await _gameRepository.GetGameFilesAsync(gameId)).Where(f =>
-                        f.FileType != "Main" && !read.Contains(f.RelativePath) && File.Exists(GameFilePaths.ResolveIn(folder, f.RelativePath))));
+                        f.FileType != "Main" && !read.Contains(f.RelativePath) && GameFilePaths.ResolveIn(folder, f.RelativePath) is { } file
+                        && File.Exists(file) && (others == null || !AtOrBelow(file, others))));
                     await _gameRepository.SyncGameFilesAsync(gameId, files);
                     Log($"Synced {files.Count} file(s) for game ID {gameId}");
                 }
@@ -3612,8 +3775,7 @@ namespace RetroArr.Core.Games
                 foreach (var file in dir.EnumerateFiles())
                 {
                     if (file.Name.StartsWith(".")) continue;
-                    if (extensions != null && !extensions.Contains(file.Extension, StringComparer.OrdinalIgnoreCase)) continue;
-                    if (_globalBlacklist.Contains(file.Extension)) continue;
+                    if (extensions != null ? !extensions.Contains(file.Extension, StringComparer.OrdinalIgnoreCase) : _globalBlacklist.Contains(file.Extension)) continue;
                     results.Add(file.FullName);
                 }
 
@@ -3895,7 +4057,7 @@ namespace RetroArr.Core.Games
                 .Select(g => (Game: g, Content: libraryContent.TryGetValue(g.Id, out var c) ? c : CheckContent(g, Roots)))
                 .ToList();
 
-            var (flagged, cleared, promoted, resynced, unknown, _) = await ApplyContentToGamesAsync(results, resync: true, ct);
+            var (flagged, cleared, promoted, resynced, unknown, _) = await ApplyContentToGamesAsync(results, existingGames, ct);
 
             if (flagged > 0 || cleared > 0 || promoted > 0 || resynced > 0 || unknown > 0)
                 Log($"[Cleanup] Platform '{platformKey}': flagged {flagged}, cleared {cleared}, promoted {promoted}, resynced {resynced}, unknown {unknown}");
@@ -3904,9 +4066,9 @@ namespace RetroArr.Core.Games
         // Stores what was found on disk for each game on the current row. A loss is checked once more
         // right before it is stored, and only lands while the row still points at the checked path,
         // so an import that landed meanwhile wins. Rows are written even when the scan's copy looks
-        // unchanged, because that copy may be stale.
+        // unchanged, because that copy may be stale. With the scan's list, resync, the games' files are read again too.
         private async Task<(int Flagged, int Cleared, int Promoted, int Resynced, int Unknown, List<int> GoneIds)> ApplyContentToGamesAsync(
-            List<(Game Game, GameContent Content)> results, bool resync, System.Threading.CancellationToken ct)
+            List<(Game Game, GameContent Content)> results, List<Game>? resync, System.Threading.CancellationToken ct)
         {
             var roots = Roots;
             int flagged = 0, cleared = 0, promoted = 0, resynced = 0, unknown = 0;
@@ -3940,14 +4102,33 @@ namespace RetroArr.Core.Games
                 {
                     goneIds.Add(game.Id);
                 }
-                else if (resync && content != GameContent.Unknown)
+                else if (resync != null && content != GameContent.Unknown)
                 {
-                    await SyncGameFilesFromDisk(game.Id, game.Path, listings);
+                    var others = OthersIn(game, resync, listings);
+                    await SyncGameFilesFromDisk(game.Id, game.Path, listings, others);
                     resynced++;
+                    // It must not keep the other games' files from being deleted or moved with them. A file that is
+                    // missing or outside the folder may be its own.
+                    var runs = game.ExecutablePath;
+                    if (others?.Count > 0 && Within(runs, game.Path) && (AtOrBelow(Path.GetFullPath(runs!), others)
+                        || (File.Exists(runs) && !RunsAGame(game, _gamePaths.GetValue(resync, games => new GamePaths(games))))))
+                    {
+                        Log($"[Cleanup] '{game.Title}' has all of {game.Path} and no longer runs {runs}, which is no game of its own");
+                        await UpdateGameAsync(game, resync, g => { if (g.ExecutablePath == runs) g.ExecutablePath = null; });
+                    }
                 }
             }
 
             return (flagged, cleared, promoted, resynced, unknown, goneIds);
+        }
+
+        // For a game that still has a whole platform folder or container: the other games in there, with the files each takes along
+        private static HashSet<string>? OthersIn(Game game, List<Game> existingGames, Dictionary<string, ILookup<string, string>> listings)
+        {
+            if (!Directory.Exists(game.Path) || !IsShared(game.Path)) return null;
+            return existingGames.Where(g => Within(g.Path, game.Path) && !SamePath(g.Path, game.Path))
+                .SelectMany(g => File.Exists(g.Path) ? FileSetResolver.Resolve(g.Path, listings).AllFiles : new List<string> { g.Path! })
+                .Select(p => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p))).ToHashSet(PathComparer);
         }
 
         private List<(Game Game, GameContent Content)> CheckAllLogged(IReadOnlyList<Game> games)
@@ -4085,7 +4266,7 @@ namespace RetroArr.Core.Games
                 var (healed, dupesDropped, _) = await HealWrongPlatformsAsync(ct);
 
                 var all = (await _gameRepository.GetAllLightAsync()).Where(g => !string.IsNullOrEmpty(g.Path)).ToList();
-                var (flagged, cleared, promoted, _, unknown, goneIds) = await ApplyContentToGamesAsync(CheckAllLogged(all), resync: false, ct);
+                var (flagged, cleared, promoted, _, unknown, goneIds) = await ApplyContentToGamesAsync(CheckAllLogged(all), resync: null, ct);
 
                 // Only unmonitored rows whose path is gone in this pass; a monitored game stays wanted.
                 int purged = 0;

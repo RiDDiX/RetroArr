@@ -188,7 +188,7 @@ Desktop mode uses ports `5002-5005` and stores config in `{AppData}/RetroArr/con
 
 ### Build from source
 
-Needs [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) and [Node.js 20+](https://nodejs.org/).
+Needs [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) and [Node.js 20.19+ or 22.12+](https://nodejs.org/).
 
 ```bash
 git clone https://github.com/RiDDiX/RetroArr.git

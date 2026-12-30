@@ -4,7 +4,9 @@ using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using NUnit.Framework;
 using RetroArr.Core.Data;
@@ -1292,7 +1294,7 @@ namespace RetroArr.Core.Test.Games
             Assert.That(Directory.GetDirectories(Path.Combine(_lib, "gba")).Select(Path.GetFileName), Is.EquivalentTo(new[] { "Advance Wars", "mf" }));
         }
 
-        // Not left over: what a game takes along (tracks of its cue, discs of its playlist, its .sbi, the folder it lies in)
+        // Not left over: what a game takes along (tracks of its cue, discs of its playlist, its .sbi, parts of its archive, the folder it lies in)
         // and what the frontends keep beside the games. What is left can't be applied, only imported by a scan.
         [Test]
         public async Task Scan_Orphans_AreWhatNoGameTakesAlong()
@@ -1306,15 +1308,19 @@ namespace RetroArr.Core.Test.Games
             Put(psx, "FF7 (Disc 2) (Track 2).bin");
             var crash = Put(psx, "Crash.chd");
             Put(psx, "Crash.sbi");
+            var hades = Put(Path.Combine(_lib, "windows"), "Hades.part1.rar");
+            Put(Path.Combine(_lib, "windows"), "Hades.part2.rar");
             var tekken = Put(psx, "Tekken/Tekken 3.chd");
             foreach (var media in new[] { "images/Crash.png", "videos/Crash.mp4", "manuals/Crash.pdf", "downloaded_images/Crash.png", "media/box2d/Crash.png", "gamelist.xml", "Crash-image.png" })
                 Put(psx, media);
             Put(psx, "Unknown.chd");
             Put(psx, "Loose/Loose.chd");
+            Directory.CreateDirectory(Path.Combine(psx, "Emptied", "Disc1"));
             var resort = await Resort(
                 new Game { Id = 1, Title = "FF7", PlatformId = 20, Path = m3u, ExecutablePath = m3u, Status = GameStatus.Downloaded },
                 new Game { Id = 2, Title = "Crash", PlatformId = 20, Path = crash, Status = GameStatus.Downloaded },
-                new Game { Id = 3, Title = "Tekken 3", PlatformId = 20, Path = tekken, Status = GameStatus.Downloaded });
+                new Game { Id = 3, Title = "Tekken 3", PlatformId = 20, Path = tekken, Status = GameStatus.Downloaded },
+                new Game { Id = 4, Title = "Hades", PlatformId = 1, Path = hades, Status = GameStatus.Downloaded });
 
             var orphans = (await resort.ScanAsync()).Where(i => i.IssueType == IssueType.OrphanedFile).ToList();
             var plan = await resort.ApplyAsync(orphans.Select(i => i.Id).ToList(), ConflictResolution.Skip);
@@ -1323,6 +1329,164 @@ namespace RetroArr.Core.Test.Games
             Assert.That(plan.Operations.Select(o => (o.Status, o.ErrorMessage)).Distinct(),
                 Is.EqualTo(new[] { (OperationStatus.Skipped, (string?)"Only reported: a library scan imports what no game is linked to.") }));
             Assert.That(File.Exists(Path.Combine(psx, "Unknown.chd")) && Directory.Exists(Path.Combine(psx, "Loose")), Is.True);
+        }
+
+        // MAME looks for the BIOS sets beside its ROMs: neither one without an entry nor one with an entry from an older
+        // scan is moved, renamed or listed as left over, and saves/ stays as well
+        [TestCase("neogeo.zip", false)]
+        [TestCase("neogeo.zip", true)]
+        [TestCase("7800 BIOS (U).rom", false)]
+        [TestCase("firmware.zip", false)]
+        public async Task BiosBesideTheRoms_StaysWhereItIs(string file, bool inLibrary)
+        {
+            var mame = Path.Combine(_lib, "arcade");
+            var rom = Put(mame, "mslug.zip");
+            var bios = Put(mame, file);
+            var save = Put(mame, "saves/mslug.zip");
+            var games = new List<Game> { new() { Id = 1, Title = "Metal Slug", PlatformId = 100, Path = rom, ExecutablePath = rom, Status = GameStatus.Downloaded } };
+            if (inLibrary) games.Add(new Game { Id = 2, Title = "Neo Geo", PlatformId = 100, Path = bios, ExecutablePath = bios, Status = GameStatus.Downloaded });
+            var resort = await Resort(games.ToArray());
+
+            var issues = await resort.ScanAsync();
+            await resort.ApplyAsync(issues.Select(i => i.Id).ToList(), ConflictResolution.Skip);
+
+            Assert.That(issues.Select(i => i.CurrentPath), Is.Empty);
+            Assert.That(new[] { rom, bios, save }.Where(File.Exists), Has.Exactly(3).Items);
+        }
+
+        // Its games move to the right folder and stop starting without it
+        [TestCase("mame", "neogeo.zip", "mslug.zip")]
+        [TestCase("mame roms", "neogeo.zip", "mslug.zip")]
+        [TestCase("mame roms", "neogeo.zip", "Neo Geo/mslug.zip")]
+        [TestCase("mame", "7800 BIOS (U).rom", "mslug.zip")]
+        [TestCase("mame/Neo Geo", "neogeo.zip", "mslug.zip")]
+        public async Task BiosBesideTheRoms_WhenTheyMove_IsLeftOver(string folder, string file, string game)
+        {
+            var rom = Put(Path.Combine(_lib, folder), game);
+            var bios = Put(Path.Combine(_lib, folder), file);
+            var resort = await Resort(new Game { Id = 1, Title = "Metal Slug", PlatformId = 100, Path = rom, ExecutablePath = rom, Status = GameStatus.Downloaded });
+
+            var issues = await resort.ScanAsync();
+
+            Assert.That(issues.Select(i => (i.CurrentPath, i.ProposedAction, i.IsBios)),
+                Is.EqualTo(new[] { (rom, OperationType.MoveFile, false), (bios, OperationType.LinkOrphan, true) }));
+            foreach (var result in new[] { await Controller(resort).Scan(null), Controller(resort).GetIssues() })
+                Assert.That(JsonSerializer.Serialize(((OkObjectResult)result).Value), Does.Contain("\"IsBios\":true"));
+        }
+
+        // The BIOS lies in the platform folder, the game in a folder of its own. It is told of before the game moves and
+        // after, as long as no game stays; the emptied folder is nothing to import.
+        [Test]
+        public async Task BiosInThePlatformFolder_IsLeftOver_AfterTheMoveToo()
+        {
+            var megacd = Path.Combine(_lib, "megacd");
+            var bios = Put(megacd, "bios_CD_E.bin");
+            var cue = Put(megacd, "Probe Alias/Probe Alias.cue", "FILE \"Probe Alias.bin\" BINARY\n");
+            Put(megacd, "Probe Alias/Probe Alias.bin");
+            var resort = await Resort(
+                new Game { Id = 1, Title = "Probe Alias", PlatformId = 63, Path = cue, ExecutablePath = cue, Status = GameStatus.Downloaded },
+                new Game { Id = 2, Title = "Gone", PlatformId = 63, Path = Path.Combine(megacd, "Gone.chd"), Status = GameStatus.Missing });
+            async Task<List<StructureIssue>> Scan() => (await resort.ScanAsync()).Where(i => i.GameId != 2).ToList();
+
+            var before = await Scan();
+            await resort.ApplyAsync(before.Select(i => i.Id).ToList(), ConflictResolution.Skip);
+            var after = await Scan();
+
+            Assert.That(before.Select(i => (i.CurrentPath, i.IsBios)), Is.EqualTo(new[] { (cue, false), (bios, true) }));
+            Assert.That(Row(1).Path, Is.EqualTo(Path.Combine(_lib, "segacd", "Probe Alias.cue")));
+            Assert.That(after.Select(i => (i.CurrentPath, i.IsBios)), Is.EqualTo(new[] { (bios, true) }));
+        }
+
+        // One in the folder the games belong in waits for them, and where another platform's game stays that may need it
+        [TestCase("segacd", "bios_CD_E.bin", null)]
+        [TestCase("megacd", "bios_CD_E.bin", "megacd/Sonic/Sonic.md")]
+        [TestCase("ps1", "scph5501.bin", "ps1/Crash.chd")]
+        public async Task BiosInThePlatformFolder_WhereItMayBeNeeded_IsNotListed(string folder, string file, string? stays)
+        {
+            Put(Path.Combine(_lib, folder), file);
+            Directory.CreateDirectory(Path.Combine(_lib, "psx"));
+            var games = new List<Game>();
+            if (stays != null) games.Add(new Game { Id = 1, Title = "Stays", PlatformId = 60, Path = Put(_lib, stays), Status = GameStatus.Downloaded });
+            var resort = await Resort(games.ToArray());
+
+            Assert.That((await resort.ScanAsync()).Select(i => i.CurrentPath), Is.Empty);
+        }
+
+        // Steam and what starts its games look for them where it put them
+        [TestCase(125, "steam/steamapps/common/Half-Life")]
+        [TestCase(46, "steam/SteamApps/common/Half-Life")]
+        [TestCase(1, "pc/SteamLibrary/steamapps/common/Half-Life")]
+        [TestCase(1, "pc/Steam")]
+        [TestCase(20, "ps1/steamapps/common/Half-Life/Half-Life.iso")]
+        public async Task GameInASteamLibrary_StaysAsItIs(int platformId, string path)
+        {
+            var folder = Path.Combine(_lib, path);
+            var exe = path.EndsWith(".iso") ? Put(_lib, path) : Put(folder, path == "pc/Steam" ? "steamapps/common/Half-Life/hl.exe" : "hl.exe");
+            Put(Path.GetDirectoryName(exe)!, "Patches/Half Life Update v1.2.0.nsp");
+            var resort = await Resort(new Game { Id = 1, Title = "Half Life", PlatformId = platformId, Path = folder, ExecutablePath = exe, Status = GameStatus.Downloaded,
+                GameFiles = { FileRow(Path.GetRelativePath(File.Exists(folder) ? Path.GetDirectoryName(folder)! : folder, Path.Combine(Path.GetDirectoryName(exe)!, "Patches/Half Life Update v1.2.0.nsp"))) } });
+
+            Assert.That((await resort.ScanAsync()).Where(i => i.GameId != null).Select(i => i.ExpectedPath), Is.Empty);
+            Assert.That(await resort.PreviewSupplementaryRenameAsync(1), Is.Empty);
+        }
+
+        // Nor does it go with a plan an older version left
+        [Test]
+        public async Task Resume_GameInASteamLibrary_IsLeft()
+        {
+            var folder = Path.Combine(_lib, "steam", "steamapps", "common", "Half-Life");
+            Put(folder, "hl.exe");
+            await Resort(new Game { Id = 1, Title = "Half Life", PlatformId = 125, Path = folder, Status = GameStatus.Downloaded });
+            var plan = new OperationPlan();
+            plan.Operations.Add(new StructureOperation
+            {
+                IssueId = "left", Type = OperationType.RenameGameFolder, SourcePath = folder, TargetPath = Path.Combine(_lib, "steam", "Half Life"), GameId = 1, PlatformId = 125,
+                IssueType = nameof(IssueType.WrongGameFolderName)
+            });
+            File.WriteAllText(Path.Combine(new ConfigurationService(_root).GetConfigDirectory(), "resort", "active_plan.json"), JsonSerializer.Serialize(plan));
+
+            var op = (await Service(new SqliteGameRepository(new DbFactory(_db))).ResumeAsync())!.Operations.Single();
+
+            Assert.That((op.Status, op.ErrorMessage), Is.EqualTo((OperationStatus.Failed, "Refused: a Steam library is left as Steam keeps it.")));
+            Assert.That((Directory.Exists(folder), Row(1).Path), Is.EqualTo((true, folder)));
+        }
+
+        // A folder game in a container is treated as a file in one: left where it is in the platform's folder, and taken
+        // out of the container when the platform folder has another name
+        [TestCase(20, "psx/roms/Half-Life.iso", null)]
+        [TestCase(20, "ps1/roms/Half-Life.iso", "psx/Half-Life.iso")]
+        [TestCase(126, "gog/downloads/Half-Life", null)]
+        [TestCase(23, "ps4/games/Half-Life", null)]
+        [TestCase(1, "windows/downloads/games/Half-Life", null)]
+        [TestCase(1, "pc/games/Half-Life", "windows/Half Life")]
+        [TestCase(1, "windows/Half-Life", "windows/Half Life")]
+        public async Task GameInAContainer_IsOnlyMovedToItsPlatformFolder(int platformId, string path, string? expected)
+        {
+            var game = path.EndsWith(".iso") ? Put(_lib, path) : Path.GetDirectoryName(Put(_lib, path + "/hl.exe"));
+            var resort = await Resort(new Game { Id = 1, Title = "Half Life", PlatformId = platformId, Path = game, Status = GameStatus.Downloaded });
+
+            Assert.That((await resort.ScanAsync()).Select(i => i.ExpectedPath), Is.EqualTo(expected == null ? Array.Empty<string>() : new[] { Path.Combine(_lib, expected) }));
+        }
+
+        // Each installer's folder is searched for its parts. Read again for each, ten times the files take 100 times the memory.
+        [Test]
+        public async Task LooseInstallers_TheirFolderIsReadOnce()
+        {
+            async Task<long> BytesFor(int count)
+            {
+                var games = Enumerable.Range(1, count).Select(i => (Id: i, Exe: Put(Path.Combine(_lib, "pc"), $"setup_{i}.exe")))
+                    .Select(g => new Game { Id = g.Id, Title = $"Game {g.Id}", PlatformId = 1, Path = g.Exe, ExecutablePath = g.Exe, Status = GameStatus.InstallerDetected });
+                var resort = await Resort(games.ToArray());
+                var ids = (await resort.ScanAsync()).Select(i => i.Id).ToList();
+
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var plan = resort.GeneratePreview(ids, ConflictResolution.Skip);
+                var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.That(plan.Operations.Count(o => o.Type == OperationType.MoveFile), Is.EqualTo(count));
+                return bytes;
+            }
+
+            Assert.That(await BytesFor(30) * 20, Is.GreaterThan(await BytesFor(300)));
         }
 
         // Each run keeps its plan in the history, two in the same second too
