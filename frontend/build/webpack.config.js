@@ -1,6 +1,26 @@
 const path = require('path');
-const HtmlWebpackPlugin = require('html-webpack-plugin');
+const fs = require('fs');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
+
+const template = path.resolve(__dirname, '../src/index.html');
+
+// Writes index.html with a script tag for the bundle, whose name has a hash.
+const indexHtml = {
+  apply(compiler) {
+    const { Compilation, sources } = compiler.webpack;
+    compiler.hooks.thisCompilation.tap('IndexHtml', (compilation) => {
+      compilation.fileDependencies.add(template);
+      const stage = Compilation.PROCESS_ASSETS_STAGE_REPORT;
+      compilation.hooks.processAssets.tap({ name: 'IndexHtml', stage }, () => {
+        const scripts = compilation.entrypoints.get('main').getFiles()
+          .filter((file) => file.endsWith('.js') && !compilation.getAsset(file).info.hotModuleReplacement)
+          .map((file) => `  <script defer src="/${file}"></script>\n`);
+        const html = fs.readFileSync(template, 'utf8').replace('</head>', () => scripts.join('') + '</head>');
+        compilation.emitAsset('index.html', new sources.RawSource(html));
+      });
+    });
+  }
+};
 
 module.exports = {
   mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
@@ -38,15 +58,11 @@ module.exports = {
     ]
   },
   plugins: [
-    new HtmlWebpackPlugin({
-      template: './frontend/src/index.html',
-      filename: 'index.html',
-      favicon: './frontend/src/assets/app_logo.png',
-      hash: true
-    }),
+    indexHtml,
     new CopyWebpackPlugin({
       patterns: [
-        { from: './frontend/public/platforms', to: 'platforms' }
+        { from: './frontend/public/platforms', to: 'platforms' },
+        { from: './frontend/src/assets/app_logo.png' }
       ]
     })
   ],
