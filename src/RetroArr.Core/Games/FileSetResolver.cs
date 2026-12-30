@@ -12,6 +12,8 @@ namespace RetroArr.Core.Games
         public string PrimaryFile { get; set; } = string.Empty;
         public FileSetType Type { get; set; }
         public List<string> CompanionFiles { get; set; } = new();
+        // Everything the playlists, cues and gdis of the set name
+        public List<FileReference> References { get; } = new();
 
         public IEnumerable<string> AllFiles
         {
@@ -22,6 +24,9 @@ namespace RetroArr.Core.Games
             }
         }
     }
+
+    // A name as written in a playlist, cue or gdi, and the file it means; null when there is none
+    public record FileReference(string From, string Name, string? File);
 
     public enum FileSetType
     {
@@ -35,7 +40,8 @@ namespace RetroArr.Core.Games
     {
         private static readonly NLog.Logger _logger = NLog.LogManager.GetLogger(Logging.AppLoggerService.ScannerMedia);
 
-        private static readonly EnumerationOptions _anyCase = new() { MatchCasing = MatchCasing.CaseInsensitive };
+        // Hidden files too: on Linux that is every name with a dot in front, ".hack (Disc 1)"
+        private static readonly EnumerationOptions _anyCase = new() { MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0 };
 
         // Descriptors are mostly written on Windows: backslashes, and names in any case. A name in another
         // case is looked for one folder at a time, and only below the descriptor's folder; the file itself in the
@@ -44,7 +50,7 @@ namespace RetroArr.Core.Games
         {
             var relative = reference.Replace('\\', Path.DirectorySeparatorChar);
             var path = Path.Combine(dir, relative);
-            if (File.Exists(path)) return path;
+            if (File.Exists(path)) return Path.GetFullPath(path);
 
             var names = relative.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries).Where(n => n != ".").ToList();
             if (Path.IsPathRooted(relative) || names.Count == 0 || names.Contains("..") || !Directory.Exists(dir)) return null;
@@ -93,7 +99,7 @@ namespace RetroArr.Core.Games
         }
 
         // The folder's files by stem, read once
-        private static ILookup<string, string> Listing(string dir, Dictionary<string, ILookup<string, string>> listings)
+        internal static ILookup<string, string> Listing(string dir, Dictionary<string, ILookup<string, string>> listings)
         {
             if (!listings.TryGetValue(dir, out var byStem))
                 listings[dir] = byStem = Directory.GetFiles(dir, "*", _anyCase).ToLookup(f => Path.GetFileNameWithoutExtension(f), StringComparer.OrdinalIgnoreCase);
@@ -110,13 +116,14 @@ namespace RetroArr.Core.Games
                 var lines = File.ReadAllLines(cuePath);
                 foreach (var line in lines)
                 {
-                    var match = Regex.Match(line, @"FILE\s+""([^""]+)""", RegexOptions.IgnoreCase);
+                    var match = Regex.Match(line, @"^\s*FILE\s+""([^""]+)""", RegexOptions.IgnoreCase);
                     if (!match.Success)
-                        match = Regex.Match(line, @"FILE\s+(\S+)\s+", RegexOptions.IgnoreCase);
+                        match = Regex.Match(line, @"^\s*FILE\s+(\S+)\s+", RegexOptions.IgnoreCase);
 
                     if (match.Success)
                     {
                         var found = FindFile(dir, match.Groups[1].Value, listings);
+                        set.References.Add(new FileReference(cuePath, match.Groups[1].Value, found));
                         if (found != null && !found.Equals(cuePath, StringComparison.OrdinalIgnoreCase))
                         {
                             set.CompanionFiles.Add(Path.GetFullPath(found));
@@ -162,11 +169,10 @@ namespace RetroArr.Core.Games
                     var match = Regex.Match(line, @"^\s*(?:\S+\s+){4}(?:""([^""]+)""|(\S+))");
                     if (!match.Success) continue;
 
-                    var found = FindFile(dir, match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value, listings);
-                    if (found != null)
-                    {
-                        set.CompanionFiles.Add(Path.GetFullPath(found));
-                    }
+                    var track = match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value;
+                    var found = FindFile(dir, track, listings);
+                    set.References.Add(new FileReference(gdiPath, track, found));
+                    if (found != null) set.CompanionFiles.Add(Path.GetFullPath(found));
                 }
             }
             catch (Exception ex)
@@ -190,11 +196,15 @@ namespace RetroArr.Core.Games
                     var trimmed = line.Trim();
                     if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith("#")) continue;
 
+                    // RetroArch takes a label after the name: "disk 1.adf|Workbench"
+                    var found = FindFile(dir, trimmed, listings)
+                        ?? (trimmed.IndexOf('|') is > 0 and var label ? FindFile(dir, trimmed[..label].TrimEnd(), listings) : null);
+                    set.References.Add(new FileReference(m3uPath, trimmed, found));
                     // A listed playlist is not a disc, and following it (or this one) never ends
-                    var found = FindFile(dir, trimmed, listings);
                     if (found == null || Path.GetExtension(found).Equals(".m3u", StringComparison.OrdinalIgnoreCase)) continue;
 
                     var referencedSet = Resolve(found, listings);
+                    set.References.AddRange(referencedSet.References);
                     set.CompanionFiles.Add(Path.GetFullPath(found));
                     foreach (var companion in referencedSet.CompanionFiles)
                     {

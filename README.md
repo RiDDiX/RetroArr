@@ -105,8 +105,9 @@ If you only plan to proxy through SWAG with a real cert, drop the `2728` line fr
 - API key gate: everything needs `X-Api-Key`, except in the desktop app, where requests that really come from the same machine (loopback socket peer, a `localhost`/loopback `Host` and `Origin`, no proxy headers, not a cross-site browser request) are unauthenticated. Headless and Docker installs never treat a request as local, so a reverse proxy on the same host can't open the API; the UI asks for the key, which is in `apikey.json` in the config folder (path printed at startup). Key is shown and rotatable in Settings → API access
 - EmulatorJS static assets and the `/emulator/player` page are exempt from auth, since browsers can't attach API keys to `<script src>` or iframe loads. ROMs, local media and file downloads use short-lived signed links instead of the API key, and rotating the key revokes them
 - Without a key, `/api/v3/system/status` (the Docker healthcheck) only answers `{"status":"ok"}`
+- Paired devices use their own token on `/api/v3/sync/v1/` instead of the API key. Rotating the key does not end their access; revoke it under Settings → Devices
 
-Deeper reads: [Linux Gaming](docs/LINUX_GAMING.md) · [Plugins](docs/PLUGIN_GUIDE.md) · [Scanner Logic](docs/SCANNING_LOGIC.md) · [Updates & DLC](docs/UPDATES_DLC_GUIDE.md) · [Launcher Specs](docs/LAUNCHER_SPECS.md) · [Installer Logic](docs/INSTALLER_LOGIC.md) · [LanCache & Prefill](docs/LANCACHE_PREFILL.md)
+Deeper reads: [Linux Gaming](docs/LINUX_GAMING.md) · [Plugins](docs/PLUGIN_GUIDE.md) · [Scanner Logic](docs/SCANNING_LOGIC.md) · [Updates & DLC](docs/UPDATES_DLC_GUIDE.md) · [Launcher Specs](docs/LAUNCHER_SPECS.md) · [Installer Logic](docs/INSTALLER_LOGIC.md) · [LanCache & Prefill](docs/LANCACHE_PREFILL.md) · [Device Sync](docs/DEVICE_SYNC.md)
 
 ## Installation
 
@@ -219,6 +220,7 @@ Everything lives under `config/` (Docker: `/app/config`) as JSON files. Nothing 
 | Database | Settings → Database | Pick SQLite, PostgreSQL or MariaDB, run the migration |
 | Cache | Settings → Cache | Redis URL and TTL |
 | Logging | Settings → Logging | Levels, rotation, redaction rules |
+| Devices | Settings → Devices | Android handhelds that download the games of their collections: pairing, collections, BIOS release, revoke ([guide](docs/DEVICE_SYNC.md)) |
 | LanCache | Settings → LanCache | Cache host/port, reachability check, Steam reconcile, and Steam/Battle.net/Epic prefill ([guide](docs/LANCACHE_PREFILL.md)) |
 | Monitoring | Settings → Monitor | Poll interval, score thresholds, and auto-download behavior for monitored games |
 

@@ -1,0 +1,101 @@
+.device-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.device-add .form-group {
+  flex: 1 1 220px;
+  margin: 0;
+}
+
+.device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.device-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  background: var(--ctp-surface0);
+  border-radius: 8px;
+}
+
+.device-info {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ctp-subtext0);
+  font-size: 0.9rem;
+}
+
+.device-info strong {
+  color: var(--ctp-text);
+  font-size: 1rem;
+}
+
+.device-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* .modal form in Settings.css sets a padding */
+.modal form.device-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0;
+}
+
+.device-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.device-form legend {
+  padding: 0;
+  color: var(--ctp-text);
+  font-weight: 600;
+}
+
+.device-form .collection-rows {
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.device-form .device-actions {
+  justify-content: flex-end;
+}
+
+.device-pairing dt {
+  color: var(--ctp-subtext0);
+}
+
+.device-pairing dd {
+  margin: 4px 0 16px;
+  overflow-wrap: anywhere;
+  color: var(--ctp-text);
+  user-select: all;
+}
+
+.device-pairing .device-code {
+  font-family: monospace;
+  font-size: 2rem;
+  letter-spacing: 0.1em;
+}

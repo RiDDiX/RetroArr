@@ -51,3 +51,6 @@ docker-compose*.yml
 
 # Tests (not needed in Docker image)
 src/RetroArr.Core.Test/
+
+# The Android client has a build of its own
+clients/

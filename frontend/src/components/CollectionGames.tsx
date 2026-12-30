@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faPlus, faTrash } from '@fortawesome/free-solid-svg-icons';
@@ -56,6 +56,24 @@ const CollectionGames: React.FC<CollectionGamesProps> = ({ collection, onChange,
     </div>
   );
 
+  // Kept while typing in the search: a collection can have thousands of games
+  const members = useMemo(() => (
+    <div className="collection-rows">
+      {collection.games.length === 0 && <p className="collection-note">{t('collectionEmpty')}</p>}
+      {collection.games.map(game => row(game, game.platform, (
+        <button
+          className="btn-secondary"
+          disabled={busy}
+          title={t('removeFromCollection')}
+          aria-label={`${t('removeFromCollection')}: ${game.title}`}
+          onClick={() => run(collectionsApi.removeGame(collection.id, game.id))}
+        >
+          <FontAwesomeIcon icon={faTrash} />
+        </button>
+      )))}
+    </div>
+  ), [collection, busy, t]);
+
   return (
     <Modal isOpen onClose={onClose} title={collection.name} maxWidth="640px">
       {error && <p className="collection-error" role="alert">{error}</p>}
@@ -82,20 +100,7 @@ const CollectionGames: React.FC<CollectionGamesProps> = ({ collection, onChange,
         </div>
       )}
       <h4 className="collection-heading">{t('inThisCollection')} ({collection.gameCount})</h4>
-      <div className="collection-rows">
-        {collection.games.length === 0 && <p className="collection-note">{t('collectionEmpty')}</p>}
-        {collection.games.map(game => row(game, game.platform, (
-          <button
-            className="btn-secondary"
-            disabled={busy}
-            title={t('removeFromCollection')}
-            aria-label={`${t('removeFromCollection')}: ${game.title}`}
-            onClick={() => run(collectionsApi.removeGame(collection.id, game.id))}
-          >
-            <FontAwesomeIcon icon={faTrash} />
-          </button>
-        )))}
-      </div>
+      {members}
     </Modal>
   );
 };

@@ -517,6 +517,26 @@ namespace RetroArr.Core.Games
             && (ResolveRuleForPlatform(platform, _platformRules["pc"]).Extensions ?? _platformRules["pc"].Extensions)
                 .Concat(new[] { ".bat", ".cmd", ".AppImage", ".sh", ".x86_64" }).Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase);
 
+        // Programs, launch files and lists that are nothing without the folder around them
+        private static readonly string[] _folderTypes =
+        {
+            ".exe", ".msi", ".setup", ".com", ".bat", ".cmd", ".app", ".dmg", ".AppImage", ".sh", ".deb", ".tar.gz", ".lnk",
+            ".ps3", ".ps3dir", ".ps4", ".psn", ".psvita", ".mai", ".rpx", ".xbe", ".xbox360", ".god", ".daphne", ".singedata",
+            ".lst", ".uae", ".json"
+        };
+
+        // The types of the platform that are the game on their own or with the files they name. A platform that takes any
+        // file only has archives. In a folder game .xex and .bin are the program (default.xex, EBOOT.BIN).
+        internal static HashSet<string> ImageTypes(Platform? platform)
+        {
+            var rule = platform == null ? _platformRules["retro_emulation"] : ResolveRuleForPlatform(platform, _platformRules["retro_emulation"]);
+            var types = new HashSet<string>(rule.Extensions ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+            types.ExceptWith(_folderTypes);
+            if (rule.IsFolderMode) types.ExceptWith(new[] { ".xex", ".bin" });
+            types.UnionWith(_archiveExtensions);
+            return types;
+        }
+
         internal static List<string> LibraryRoots(MediaSettings settings)
         {
             var roots = new List<string>();
@@ -530,6 +550,12 @@ namespace RetroArr.Core.Games
             }
             return roots;
         }
+
+        // A library root, or a platform's folder in one
+        internal static bool IsSharedFolder(string full, IReadOnlyList<string> roots) =>
+            roots.Any(r => r.Equals(full, StringComparison.OrdinalIgnoreCase))
+            || (Path.GetDirectoryName(full) is { } parent && roots.Any(r => r.Equals(parent, StringComparison.OrdinalIgnoreCase))
+                && PlatformDefinitions.AllPlatforms.Any(p => p.MatchesFolderName(Path.GetFileName(full))));
 
         // Whether the game's main content is still on disk. Unknown whenever the answer could come
         // from an unmounted library, a folder the game shares with others, or an unreadable path.
@@ -552,10 +578,7 @@ namespace RetroArr.Core.Games
                 var exe = string.IsNullOrEmpty(game.ExecutablePath) ? null : Path.GetFullPath(game.ExecutablePath);
 
                 var parent = Path.GetDirectoryName(full);
-                var sharedFolder = roots.Any(r => r.Equals(full, StringComparison.OrdinalIgnoreCase))
-                    || (parent != null && roots.Any(r => r.Equals(parent, StringComparison.OrdinalIgnoreCase))
-                        && PlatformDefinitions.AllPlatforms.Any(p => p.MatchesFolderName(Path.GetFileName(full))));
-                if (sharedFolder)
+                if (IsSharedFolder(full, roots))
                 {
                     if (exe == null || !IsUnder(exe, full) || !HasEntries(full)) return GameContent.Unknown;
                     return File.Exists(exe) && IsContent(exe) ? GameContent.Present : lost;

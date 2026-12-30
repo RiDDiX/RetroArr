@@ -319,6 +319,18 @@ export interface CollectionGameSummary {
   platform?: string;
 }
 
+// A handheld that downloads the games of its collections. Dates are missing until there is one.
+export interface SyncDevice {
+  id: number;
+  name: string;
+  paired: boolean;
+  pairedAt?: string | null;
+  pairingExpiresAt?: string | null;
+  lastSeenAt?: string | null;
+  collectionIds: number[];
+  biosFiles: string[];
+}
+
 export interface GameReview {
   id: number;
   gameId: number;
@@ -700,6 +712,16 @@ export const collectionsApi = {
   removeGame: (id: number, gameId: number) => apiClient.delete(`/collection/${id}/games/${gameId}`),
 };
 
+// -- Devices --
+export const devicesApi = {
+  getAll: () => apiClient.get<SyncDevice[]>('/device'),
+  create: (name: string) => apiClient.post<SyncDevice>('/device', { name }),
+  update: (id: number, data: { name?: string; collectionIds?: number[]; biosFiles?: string[] }) => apiClient.put<SyncDevice>(`/device/${id}`, data),
+  createPairingCode: (id: number) => apiClient.post<{ code: string; expiresAt: string }>(`/device/${id}/pairing-code`),
+  revoke: (id: number) => apiClient.post(`/device/${id}/revoke`),
+  delete: (id: number) => apiClient.delete(`/device/${id}`),
+};
+
 // -- Reviews --
 export const reviewsApi = {
   getByGameId: (gameId: number) => apiClient.get<GameReview>(`/review/game/${gameId}`),
@@ -741,6 +763,7 @@ export const emulatorApi = {
   uninstall: () => apiClient.delete('/emulator/uninstall'),
   isPlayable: (gameId: number) => apiClient.get(`/emulator/${gameId}/playable`),
   getCoreMapping: () => apiClient.get<CoreMapping[]>('/emulator/cores/mapping'),
+  listBios: () => apiClient.get<{ files: { filename: string; present: boolean }[] }>('/emulator/bios'),
 };
 
 // -- Steam Profile/Social --

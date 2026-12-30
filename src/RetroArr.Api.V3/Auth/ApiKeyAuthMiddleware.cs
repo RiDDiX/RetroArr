@@ -75,6 +75,10 @@ namespace RetroArr.Api.V3.Auth
             if (path.Equals("/api/v3/emulator/player", StringComparison.OrdinalIgnoreCase))
                 return true;
 
+            // SyncController asks for the token of a paired device instead
+            if (path.StartsWith("/api/v3/sync/v1/", StringComparison.OrdinalIgnoreCase))
+                return true;
+
             return false;
         }
 

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="window">#F5F3F0</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="text">#1D1B19</color>
+    <color name="text_soft">#5C5752</color>
+    <color name="accent">#A8440A</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="ok">#1B6B31</color>
+    <color name="warn">#7A4A00</color>
+    <color name="error">#B3261E</color>
+    <color name="line">#8A847D</color>
+    <color name="focus">#1D1B19</color>
+    <color name="icon_background">#21252C</color>
+    <color name="icon_accent">#F0883E</color>
+</resources>

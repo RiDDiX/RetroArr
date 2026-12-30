@@ -285,6 +285,11 @@ namespace RetroArr.Host
             // Database migration service
             builder.Services.AddSingleton<RetroArr.Core.Data.DatabaseMigrationService>();
 
+            // Device sync
+            builder.Services.AddSingleton<RetroArr.Core.Sync.FileHashService>();
+            builder.Services.AddHostedService(sp => sp.GetRequiredService<RetroArr.Core.Sync.FileHashService>());
+            builder.Services.AddSingleton<RetroArr.Api.V3.Sync.PairingAttempts>();
+
             // Installer & Update Scanner
             builder.Services.AddSingleton<RetroArr.Core.Games.InstallerScannerService>();
 
@@ -474,14 +479,6 @@ namespace RetroArr.Host
             {
                 Console.WriteLine($"[UI] Serving static files from: {uiPath}");
                 var fileProvider = new PhysicalFileProvider(uiPath);
-                
-                var defaultFilesOptions = new DefaultFilesOptions
-                {
-                    FileProvider = fileProvider
-                };
-                defaultFilesOptions.DefaultFileNames.Clear();
-                defaultFilesOptions.DefaultFileNames.Add("index.html");
-                app.UseDefaultFiles(defaultFilesOptions);
                 
                 app.UseStaticFiles(new StaticFileOptions
                 {

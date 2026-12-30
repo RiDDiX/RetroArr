@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="address" type="id" />
+    <item name="code" type="id" />
+    <item name="subfolder" type="id" />
+</resources>

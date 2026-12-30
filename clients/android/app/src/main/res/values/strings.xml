@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name" translatable="false">RetroArr Sync</string>
+
+    <!-- Buttons and titles -->
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="connect">Connect</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="delete">Delete</string>
+    <string name="details">Details</string>
+    <string name="done">Done</string>
+    <string name="folders">Folders</string>
+    <string name="last_result">Last result</string>
+    <string name="pair">Pair with RetroArr</string>
+    <string name="pause">Pause</string>
+    <string name="refresh">Refresh</string>
+    <string name="resume">Resume</string>
+    <string name="save">Save</string>
+    <string name="settings">Settings</string>
+    <string name="start">Start sync</string>
+    <string name="sync_now">Sync now</string>
+
+    <!-- Main screen -->
+    <string name="all_platforms">All platforms</string>
+    <string name="search">Search</string>
+    <string name="select_all">Choose all</string>
+    <string name="select_none">Choose none</string>
+    <string name="not_paired">Not paired</string>
+    <string name="catalog_from">Catalog from %1$s</string>
+    <string name="catalog_reading">Reading the catalog…</string>
+    <string name="summary_chosen">Chosen: %1$s, %2$s</string>
+    <string name="summary_to_load">To download: %1$s</string>
+    <string name="summary_free">Free: %1$s</string>
+    <string name="empty_not_paired">This app copies the games you assign to this device in RetroArr into your emulator folders. After that you can play them offline.\n\nIt never deletes a game and sends nothing to the server.</string>
+    <string name="empty_no_catalog">No catalog yet.</string>
+    <string name="empty_no_games">No games are assigned to this device. Tick a collection for it in RetroArr under Settings → Devices, then refresh.</string>
+    <string name="empty_no_match">No game matches.</string>
+    <plurals name="games">
+        <item quantity="one">%1$d game</item>
+        <item quantity="other">%1$d games</item>
+    </plurals>
+
+    <!-- State of a game or a file -->
+    <string name="state_absent">Not on this device</string>
+    <string name="state_present">On this device</string>
+    <string name="state_outdated">New version on the server</string>
+    <string name="state_changed">Changed on this device</string>
+    <string name="state_unchecked">On this device, not compared yet</string>
+    <string name="state_conflict">Conflict with another file</string>
+    <string name="state_hashing">The server is calculating the checksum</string>
+    <string name="state_not_offered">Can\'t be downloaded</string>
+    <string name="state_no_folder">No target folder</string>
+    <string name="state_unassigned">No longer assigned, the files stay</string>
+    <string name="row_waiting">Waiting</string>
+    <string name="row_loading">Downloading %1$d %%</string>
+    <string name="row_copying">Copying to the folder %1$d %%</string>
+    <string name="row_comparing">Comparing %1$d %%</string>
+    <string name="row_failed">Failed: %1$s</string>
+    <string name="file_foreign">A different file that is not from this app</string>
+
+    <!-- The run -->
+    <string name="work_preparing">Preparing</string>
+    <string name="work_comparing">Comparing %1$s</string>
+    <string name="work_loading">Downloading %1$s</string>
+    <string name="work_copying">Copying %1$s to its folder</string>
+    <string name="work_waiting">Waiting for checksums from the server</string>
+    <string name="work_reconnecting">Connection lost, trying again</string>
+    <string name="progress_games">Game %1$d of %2$d</string>
+    <string name="progress_bytes">%1$s of %2$s</string>
+    <string name="progress_speed">%1$s/s</string>
+    <string name="minutes_left">%1$d min left</string>
+    <string name="hours_left">%1$d h %2$d min left</string>
+    <string name="run_scheduled">Waiting for the network</string>
+    <string name="run_paused">Paused.</string>
+    <string name="run_cancelled">Cancelled. Finished games stay.</string>
+    <string name="run_finished">Sync finished.</string>
+    <string name="run_interrupted">Interrupted. What is downloaded is kept.</string>
+    <string name="run_stopping">Stopping…</string>
+    <string name="count_installed" tools:ignore="PluralsCandidate">%1$d installed</string>
+    <string name="count_present" tools:ignore="PluralsCandidate">%1$d already there</string>
+    <string name="count_skipped" tools:ignore="PluralsCandidate">%1$d skipped</string>
+    <string name="count_failed" tools:ignore="PluralsCandidate">%1$d failed</string>
+    <string name="count_waiting" tools:ignore="PluralsCandidate">%1$d not done yet</string>
+    <string name="channel_running">Sync in progress</string>
+    <string name="channel_result">Result of a sync</string>
+
+    <!-- Pairing -->
+    <string name="pair_help">In RetroArr, open Settings → Devices, add this device and choose Pair. Enter the address and the code here. The app only connects over HTTPS.</string>
+    <string name="address">Server address</string>
+    <string name="code">Code</string>
+
+    <!-- Folders -->
+    <string name="folders_help">Games go into normal folders that your emulators and your frontend can read. Pick the folder that has a folder for each platform, for example ROMs on the memory card. Android does not allow the top of the internal storage or the Download folder, and usually not the top of the memory card either, so make a folder there first.</string>
+    <string name="folders_no_platforms">The platforms appear here once the catalog has been read.</string>
+    <string name="base_folder">Base folder</string>
+    <string name="choose_folder">Choose a folder</string>
+    <string name="folder_is_new">" (new)"</string>
+    <string name="platforms">Platforms</string>
+    <string name="own_folder">Other folder…</string>
+    <string name="subfolder">Subfolder</string>
+    <string name="subfolder_help">Subfolder in %1$s. Leave it empty to use the suggestion. For a folder somewhere else choose Other folder.</string>
+    <string name="subfolder_invalid">This name can\'t be used for a folder.</string>
+    <string name="folder_read_only">Android gives no lasting write access to this folder. Pick another one.</string>
+    <string name="no_picker">This device has no folder picker. Install or enable the Files app of Android.</string>
+    <string name="internal_storage">Internal storage</string>
+    <string name="target_folder">Target folder</string>
+
+    <!-- Before the sync -->
+    <string name="review_selection">Selection</string>
+    <string name="review_present">Already on this device: %1$s</string>
+    <string name="review_space">Space</string>
+    <string name="review_space_help">This includes the temporary copy of the largest game and a reserve of 256 MB.</string>
+    <string name="space_fits">%1$s: %2$s needed, %3$s free</string>
+    <string name="space_short">%1$s: %2$s needed, but only %3$s free. Games that don\'t fit are left out.</string>
+    <string name="space_unknown">%1$s: %2$s needed. Android doesn\'t tell how much is free there.</string>
+    <string name="review_replace">Replace files?</string>
+    <string name="review_replace_help">These files are from this app, but differ from the server now. Without your consent they stay as they are and the game is skipped.</string>
+    <string name="replace_files">Replace files of %1$s</string>
+    <string name="review_replace_more">Not listed here: %1$s. They come up once these are done, or you allow them in their details.</string>
+    <string name="review_skipped">Will be skipped</string>
+    <string name="review_hashing">The server still calculates the checksums of %1$s. They come last.</string>
+    <string name="review_network">Network</string>
+    <string name="network_wifi">Wi-Fi or Ethernet only</string>
+    <string name="network_any">Any network, also mobile data</string>
+
+    <!-- Details of a game -->
+    <string name="files">Files</string>
+    <string name="choose_game">Sync this game</string>
+    <string name="replace_at_sync">Replace the files at the next sync</string>
+    <string name="check_files">Check files</string>
+    <string name="checking_files">Reading the files…</string>
+    <string name="leftover">Left over</string>
+    <string name="leftover_help">The new version no longer has these files. The app does not delete them. You can do that in a file manager.</string>
+    <string name="unassigned_help">RetroArr no longer offers this game to this device. The files stay until you delete them.</string>
+
+    <!-- Result -->
+    <string name="report_failed">Failed</string>
+    <string name="report_skipped">Skipped</string>
+    <string name="report_waiting">Not done yet</string>
+    <string name="report_installed">Installed</string>
+    <string name="report_present">Already there</string>
+    <string name="rescan">Show new games in your frontend</string>
+    <string name="rescan_help">ES-DE: open the main menu, then Utilities → Rescan ROM directory, or start ES-DE again. Other frontends have a similar entry to scan or refresh the games. Until then new games may not appear.</string>
+
+    <!-- Settings -->
+    <string name="any_network">Use any network</string>
+    <string name="any_network_help">Off: only Wi-Fi and Ethernet. On: also mobile data, which can cost money.</string>
+    <string name="sync_bios">BIOS files</string>
+    <string name="sync_bios_help">Lists the BIOS files released for this device in RetroArr. They go into a folder of their own, for example the system folder of RetroArch.</string>
+    <string name="temporary_files">Temporary files</string>
+    <string name="temporary_files_help">%1$s. Parts of downloads that have not finished.</string>
+    <string name="temporary_files_question">Delete the temporary files? Unfinished downloads then start from the beginning. Games in your folders are not touched.</string>
+    <string name="diagnosis">Diagnosis</string>
+    <string name="diagnosis_help">A text for a bug report. It has no names of games, folders or servers, and no access data.</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="disconnect_question">The app forgets its access. Your games stay, and the app still knows them when you pair again.\n\nTo withdraw the access on the server as well, open Settings → Devices in RetroArr.</string>
+    <string name="version">Version %1$s</string>
+
+    <!-- What can go wrong -->
+    <string name="another_address">another address</string>
+    <string name="problem_address_invalid">This is not a valid address. It looks like https://retroarr.example.org or https://192.168.1.10:2728.</string>
+    <string name="problem_address_not_https">The address starts with http://, and the app only connects over https://. Otherwise anyone in the network could read the access of this device. The page DEVICE_SYNC.md in RetroArr\'s docs shows how to set up HTTPS.</string>
+    <string name="problem_offline">This device has no network connection.</string>
+    <string name="problem_wrong_network">The app only uses Wi-Fi and Ethernet. You can allow other networks in the settings.</string>
+    <string name="problem_unreachable">The server doesn\'t answer. Check the address and whether RetroArr is running and reachable from this network.</string>
+    <string name="problem_certificate_untrusted">Android doesn\'t trust the server\'s certificate. If it is from a CA of your own, install the CA certificate in Android\'s security settings. The page DEVICE_SYNC.md in RetroArr\'s docs shows how.</string>
+    <string name="problem_certificate_name">The server\'s certificate is for another name. Enter the address the certificate was made for, or make a new one as in DEVICE_SYNC.md in RetroArr\'s docs.</string>
+    <string name="problem_certificate_date">The server\'s certificate has expired or is not valid yet. Check the date of this device, or renew the certificate.</string>
+    <string name="problem_tls_failed">No secure connection. Is this the HTTPS port of the server?</string>
+    <string name="problem_redirect">The server sends the app to %1$s. The app doesn\'t follow, because its access would go there too. Enter the final address, or take the sync path out of the redirect.</string>
+    <string name="problem_no_device_sync">There is no RetroArr with device sync at this address. Check the address and its path, and whether RetroArr is up to date.</string>
+    <string name="problem_newer_server">This RetroArr needs a newer version of the app.</string>
+    <string name="problem_server_error">The server answered with an error. Try again later.</string>
+    <string name="problem_request_refused">The server doesn\'t understand the app. Please report this with the diagnosis text.</string>
+    <string name="problem_server_says">The server refused: %1$s</string>
+    <string name="problem_not_paired">The access of this device can\'t be read any more. Pair it again. Your games stay.</string>
+    <string name="problem_invalid_code">The code is wrong, used or expired. Get a new one in RetroArr under Settings → Devices.</string>
+    <string name="problem_too_many_attempts">Too many attempts. Wait a few minutes.</string>
+    <plurals name="problem_too_many_attempts">
+        <item quantity="one">Too many attempts. Wait %1$d second.</item>
+        <item quantity="other">Too many attempts. Wait %1$d seconds.</item>
+    </plurals>
+    <string name="problem_access_withdrawn">RetroArr has withdrawn the access of this device. Pair it again to go on. Your games stay.</string>
+    <string name="problem_keystore">Android\'s key store doesn\'t work, so the app can\'t keep its access safe. Restart the device and pair it again with a new code.</string>
+    <string name="problem_catalog_changed">The library on the server keeps changing. Try again in a few minutes.</string>
+    <string name="problem_not_started">Android didn\'t let the sync start. Open the app and try again.</string>
+    <string name="problem_not_assigned">The game is no longer assigned to this device.</string>
+    <string name="problem_hashing">The server has not finished the checksums. Sync again later.</string>
+    <string name="problem_file_gone">A file of this game is no longer on the server.</string>
+    <string name="problem_file_not_ready">A file of this game is changing on the server. Sync again later.</string>
+    <string name="problem_file_unavailable">The server can\'t read a file of this game right now. Sync again later.</string>
+    <string name="problem_other_version">The server sent another version of %1$s than it listed. Sync again later.</string>
+    <string name="problem_range_rejected">The server didn\'t continue the download of %1$s.</string>
+    <string name="problem_checksum">%1$s arrived damaged twice. Check the file on the server and the connection.</string>
+    <string name="problem_no_folder">No folder is chosen for %1$s.</string>
+    <string name="problem_folder_permission">Android has withdrawn the access to the target folder. Pick it again under Folders.</string>
+    <string name="problem_folder_gone">The target folder is not there. Is the memory card in place?</string>
+    <string name="problem_name_refused">The target folder doesn\'t accept the name %1$s.</string>
+    <string name="problem_storage_refused">The storage didn\'t accept a file. Is the memory card write-protected?</string>
+    <string name="problem_read_back">%1$s could not be read back correctly after writing. The memory card may be damaged.</string>
+    <string name="problem_no_space">Not enough free space.</string>
+    <string name="problem_file_too_large">The memory card can\'t hold a file of this size. FAT32 ends at 4 GB. Format the card as exFAT, which deletes everything on it, or leave this game out. What was loaded can be deleted under Settings, Temporary files.</string>
+    <string name="problem_foreign_file">There is a different file that this app has not made, and it stays: %1$s</string>
+    <string name="problem_two_games">Another game needs the same file with different content.\nFile: %1$s\nGame: %2$s</string>
+    <string name="problem_not_confirmed">Files on this device differ from the server. Agree to replace them before the next sync: %1$s</string>
+    <string name="problem_unsafe_path">The server uses a name that is not allowed here: %1$s</string>
+</resources>

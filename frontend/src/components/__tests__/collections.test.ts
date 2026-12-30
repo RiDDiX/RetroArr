@@ -8,8 +8,9 @@ vi.hoisted(() => {
   localStorage.setItem('RetroArr_api_key', 'key');
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
-import apiClient from '../../api/client';
+import apiClient, { Collection } from '../../api/client';
 import CollectionPicker from '../CollectionPicker';
+import CollectionGames from '../CollectionGames';
 import Collections from '../../pages/Collections';
 
 const library = [{ id: 1, title: 'Mario', platformName: 'NES' }, { id: 2, title: 'Mario Kart', platformName: 'SNES' }];
@@ -86,4 +87,15 @@ it('adds and removes games on the Collections page', async () => {
   await act(async () => button('Remove from collection').click());
   expect(titles(members)).toEqual(['Mario Kart']);
   expect(calls).toEqual(['post /collection/5/games {"gameId":2}', 'delete /collection/5/games/1']);
+});
+
+it('does not build the rows of all members again on each key typed', async () => {
+  let built = 0;
+  const member = { id: 1, get title() { built++; return 'Mario'; } };
+  const collection = { id: 5, name: 'Picks', gameCount: 1, games: [member] } as unknown as Collection;
+  await act(async () => root.render(createElement(MemoryRouter, null, createElement(CollectionGames, { collection, onChange: async () => {}, onClose: () => {} }))));
+  expect(built).toBeGreaterThan(0);
+  const before = built;
+  await type(host.querySelector<HTMLInputElement>('.collection-search')!, 'm');
+  expect(built).toBe(before);
 });

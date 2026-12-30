@@ -11,3 +11,4 @@ export { default as ApiAccessTab } from './ApiAccessTab';
 export { default as MonitorSettingsTab } from './MonitorSettingsTab';
 export { default as RenameSettingsTab } from './RenameSettingsTab';
 export { default as LanCacheTab } from './LanCacheTab';
+export { default as DevicesTab } from './DevicesTab';

@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Buttons and titles -->
+    <string name="back">Zurück</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="connect">Verbinden</string>
+    <string name="copy">Kopieren</string>
+    <string name="copied">Kopiert</string>
+    <string name="delete">Löschen</string>
+    <string name="details">Details</string>
+    <string name="done">Fertig</string>
+    <string name="folders">Ordner</string>
+    <string name="last_result">Letztes Ergebnis</string>
+    <string name="pair">Mit RetroArr koppeln</string>
+    <string name="pause">Pause</string>
+    <string name="refresh">Neu laden</string>
+    <string name="resume">Fortsetzen</string>
+    <string name="save">Speichern</string>
+    <string name="settings">Einstellungen</string>
+    <string name="start">Sync starten</string>
+    <string name="sync_now">Jetzt synchronisieren</string>
+
+    <!-- Main screen -->
+    <string name="all_platforms">Alle Plattformen</string>
+    <string name="search">Suchen</string>
+    <string name="select_all">Alle wählen</string>
+    <string name="select_none">Keine wählen</string>
+    <string name="not_paired">Nicht gekoppelt</string>
+    <string name="catalog_from">Katalog vom %1$s</string>
+    <string name="catalog_reading">Katalog wird gelesen …</string>
+    <string name="summary_chosen">Gewählt: %1$s, %2$s</string>
+    <string name="summary_to_load">Noch zu laden: %1$s</string>
+    <string name="summary_free">Frei: %1$s</string>
+    <string name="empty_not_paired">Diese App kopiert die Spiele, die du diesem Gerät in RetroArr zuordnest, in deine Emulatorordner. Danach kannst du sie offline spielen.\n\nSie löscht nie ein Spiel und schickt nichts an den Server.</string>
+    <string name="empty_no_catalog">Noch kein Katalog.</string>
+    <string name="empty_no_games">Diesem Gerät sind keine Spiele zugeordnet. Hake in RetroArr unter Einstellungen → Geräte eine Sammlung dafür an und lade dann neu.</string>
+    <string name="empty_no_match">Kein passendes Spiel.</string>
+    <plurals name="games">
+        <item quantity="one">%1$d Spiel</item>
+        <item quantity="other">%1$d Spiele</item>
+    </plurals>
+
+    <!-- State of a game or a file -->
+    <string name="state_absent">Nicht auf diesem Gerät</string>
+    <string name="state_present">Auf diesem Gerät</string>
+    <string name="state_outdated">Neue Version auf dem Server</string>
+    <string name="state_changed">Auf diesem Gerät verändert</string>
+    <string name="state_unchecked">Auf diesem Gerät, noch nicht verglichen</string>
+    <string name="state_conflict">Konflikt mit einer anderen Datei</string>
+    <string name="state_hashing">Der Server berechnet die Prüfsumme</string>
+    <string name="state_not_offered">Kann nicht geladen werden</string>
+    <string name="state_no_folder">Kein Zielordner</string>
+    <string name="state_unassigned">Nicht mehr zugeordnet, die Dateien bleiben</string>
+    <string name="row_waiting">Wartet</string>
+    <string name="row_loading">Wird geladen, %1$d %%</string>
+    <string name="row_copying">Wird in den Ordner kopiert, %1$d %%</string>
+    <string name="row_comparing">Wird verglichen, %1$d %%</string>
+    <string name="row_failed">Fehlgeschlagen: %1$s</string>
+    <string name="file_foreign">Eine andere Datei, die nicht von dieser App ist</string>
+
+    <!-- The run -->
+    <string name="work_preparing">Wird vorbereitet</string>
+    <string name="work_comparing">%1$s wird verglichen</string>
+    <string name="work_loading">%1$s wird geladen</string>
+    <string name="work_copying">%1$s wird in den Ordner kopiert</string>
+    <string name="work_waiting">Wartet auf Prüfsummen vom Server</string>
+    <string name="work_reconnecting">Verbindung verloren, neuer Versuch</string>
+    <string name="progress_games">Spiel %1$d von %2$d</string>
+    <string name="progress_bytes">%1$s von %2$s</string>
+    <string name="progress_speed">%1$s/s</string>
+    <string name="minutes_left">noch %1$d min</string>
+    <string name="hours_left">noch %1$d h %2$d min</string>
+    <string name="run_scheduled">Wartet auf das Netzwerk</string>
+    <string name="run_paused">Pausiert.</string>
+    <string name="run_cancelled">Abgebrochen. Fertige Spiele bleiben.</string>
+    <string name="run_finished">Sync fertig.</string>
+    <string name="run_interrupted">Unterbrochen. Was geladen ist, bleibt erhalten.</string>
+    <string name="run_stopping">Wird angehalten …</string>
+    <string name="count_installed">%1$d installiert</string>
+    <string name="count_present">%1$d schon vorhanden</string>
+    <string name="count_skipped">%1$d übersprungen</string>
+    <string name="count_failed">%1$d fehlgeschlagen</string>
+    <string name="count_waiting">%1$d noch offen</string>
+    <string name="channel_running">Laufender Sync</string>
+    <string name="channel_result">Ergebnis eines Syncs</string>
+
+    <!-- Pairing -->
+    <string name="pair_help">Öffne in RetroArr Einstellungen → Geräte, füge dieses Gerät hinzu und wähle Koppeln. Gib die Adresse und den Code hier ein. Die App verbindet sich nur über HTTPS.</string>
+    <string name="address">Serveradresse</string>
+    <string name="code">Code</string>
+
+    <!-- Folders -->
+    <string name="folders_help">Die Spiele kommen in normale Ordner, die deine Emulatoren und dein Frontend lesen können. Wähle den Ordner, der für jede Plattform einen Ordner enthält, zum Beispiel ROMs auf der Speicherkarte. Die oberste Ebene des internen Speichers und den Ordner Download erlaubt Android nicht, die oberste Ebene der Speicherkarte meist auch nicht. Lege dort zuerst einen Ordner an.</string>
+    <string name="folders_no_platforms">Die Plattformen erscheinen hier, sobald der Katalog gelesen ist.</string>
+    <string name="base_folder">Basisordner</string>
+    <string name="choose_folder">Ordner wählen</string>
+    <string name="folder_is_new">" (neu)"</string>
+    <string name="platforms">Plattformen</string>
+    <string name="own_folder">Anderer Ordner …</string>
+    <string name="subfolder">Unterordner</string>
+    <string name="subfolder_help">Unterordner in %1$s. Lass das Feld leer, um den Vorschlag zu nehmen. Für einen Ordner an einer anderen Stelle wähle Anderer Ordner.</string>
+    <string name="subfolder_invalid">Dieser Name geht nicht für einen Ordner.</string>
+    <string name="folder_read_only">Android gibt keinen dauerhaften Schreibzugriff auf diesen Ordner. Wähle einen anderen.</string>
+    <string name="no_picker">Dieses Gerät hat keine Ordnerauswahl. Installiere oder aktiviere die Dateien-App von Android.</string>
+    <string name="internal_storage">Interner Speicher</string>
+    <string name="target_folder">Zielordner</string>
+
+    <!-- Before the sync -->
+    <string name="review_selection">Auswahl</string>
+    <string name="review_present">Schon auf diesem Gerät: %1$s</string>
+    <string name="review_space">Speicherplatz</string>
+    <string name="review_space_help">Darin sind die vorübergehende Kopie des größten Spiels und eine Reserve von 256 MB enthalten.</string>
+    <string name="space_fits">%1$s: %2$s nötig, %3$s frei</string>
+    <string name="space_short">%1$s: %2$s nötig, aber nur %3$s frei. Spiele, die nicht passen, werden ausgelassen.</string>
+    <string name="space_unknown">%1$s: %2$s nötig. Android sagt nicht, wie viel dort frei ist.</string>
+    <string name="review_replace">Dateien ersetzen?</string>
+    <string name="review_replace_help">Diese Dateien sind von dieser App, unterscheiden sich aber jetzt vom Server. Ohne deine Zustimmung bleiben sie, wie sie sind, und das Spiel wird übersprungen.</string>
+    <string name="replace_files">Dateien von %1$s ersetzen</string>
+    <string name="review_replace_more">Nicht aufgeführt: %1$s. Der Rest kommt nach diesen dran, oder du erlaubst das Ersetzen in den Details des Spiels.</string>
+    <string name="review_skipped">Wird übersprungen</string>
+    <string name="review_hashing">Der Server berechnet noch die Prüfsummen für %1$s. Das kommt zum Schluss dran.</string>
+    <string name="review_network">Netzwerk</string>
+    <string name="network_wifi">Nur WLAN oder Ethernet</string>
+    <string name="network_any">Jedes Netzwerk, auch mobile Daten</string>
+
+    <!-- Details of a game -->
+    <string name="files">Dateien</string>
+    <string name="choose_game">Dieses Spiel synchronisieren</string>
+    <string name="replace_at_sync">Dateien beim nächsten Sync ersetzen</string>
+    <string name="check_files">Dateien prüfen</string>
+    <string name="checking_files">Dateien werden gelesen …</string>
+    <string name="leftover">Übrig geblieben</string>
+    <string name="leftover_help">Die neue Version hat diese Dateien nicht mehr. Die App löscht sie nicht. Das kannst du in einem Dateimanager tun.</string>
+    <string name="unassigned_help">RetroArr bietet dieses Spiel diesem Gerät nicht mehr an. Die Dateien bleiben, bis du sie löschst.</string>
+
+    <!-- Result -->
+    <string name="report_failed">Fehlgeschlagen</string>
+    <string name="report_skipped">Übersprungen</string>
+    <string name="report_waiting">Noch offen</string>
+    <string name="report_installed">Installiert</string>
+    <string name="report_present">Schon vorhanden</string>
+    <string name="rescan">Neue Spiele im Frontend anzeigen</string>
+    <string name="rescan_help">ES-DE: Öffne das Hauptmenü und dort Utilities → Rescan ROM directory, oder starte ES-DE neu. Andere Frontends haben einen ähnlichen Eintrag, um die Spiele neu einzulesen. Bis dahin fehlen neue Spiele möglicherweise.</string>
+
+    <!-- Settings -->
+    <string name="any_network">Jedes Netzwerk nutzen</string>
+    <string name="any_network_help">Aus: nur WLAN und Ethernet. An: auch mobile Daten, was Geld kosten kann.</string>
+    <string name="sync_bios">BIOS-Dateien</string>
+    <string name="sync_bios_help">Zeigt die BIOS-Dateien, die in RetroArr für dieses Gerät freigegeben sind. Sie kommen in einen eigenen Ordner, zum Beispiel den system-Ordner von RetroArch.</string>
+    <string name="temporary_files">Temporäre Dateien</string>
+    <string name="temporary_files_help">%1$s. Teile von Downloads, die nicht fertig sind.</string>
+    <string name="temporary_files_question">Temporäre Dateien löschen? Unfertige Downloads beginnen dann von vorn. Spiele in deinen Ordnern bleiben unberührt.</string>
+    <string name="diagnosis">Diagnose</string>
+    <string name="diagnosis_help">Ein Text für eine Fehlermeldung. Er enthält keine Namen von Spielen, Ordnern oder Servern und keine Zugangsdaten.</string>
+    <string name="disconnect">Trennen</string>
+    <string name="disconnect_question">Die App vergisst ihren Zugang. Deine Spiele bleiben, und die App kennt sie noch, wenn du wieder koppelst.\n\nUm den Zugang auch auf dem Server zu widerrufen, öffne in RetroArr Einstellungen → Geräte.</string>
+    <string name="version">Version %1$s</string>
+
+    <!-- What can go wrong -->
+    <string name="another_address">eine andere Adresse</string>
+    <string name="problem_address_invalid">Das ist keine gültige Adresse. Sie sieht aus wie https://retroarr.example.org oder https://192.168.1.10:2728.</string>
+    <string name="problem_address_not_https">Die Adresse beginnt mit http://, aber die App verbindet sich nur über https://. Sonst könnte jeder im Netzwerk den Zugang dieses Geräts mitlesen. Die Seite DEVICE_SYNC.md in der Doku von RetroArr zeigt, wie man HTTPS einrichtet.</string>
+    <string name="problem_offline">Dieses Gerät hat keine Netzwerkverbindung.</string>
+    <string name="problem_wrong_network">Die App nutzt nur WLAN und Ethernet. Andere Netzwerke kannst du in den Einstellungen erlauben.</string>
+    <string name="problem_unreachable">Der Server antwortet nicht. Prüfe die Adresse und ob RetroArr läuft und aus diesem Netzwerk erreichbar ist.</string>
+    <string name="problem_certificate_untrusted">Android vertraut dem Zertifikat des Servers nicht. Ist es von einer eigenen CA, installiere das CA-Zertifikat in den Sicherheitseinstellungen von Android. Die Seite DEVICE_SYNC.md in der Doku von RetroArr zeigt, wie das geht.</string>
+    <string name="problem_certificate_name">Das Zertifikat des Servers gilt für einen anderen Namen. Gib die Adresse ein, für die es ausgestellt ist, oder erstelle ein neues wie in DEVICE_SYNC.md in der Doku von RetroArr.</string>
+    <string name="problem_certificate_date">Das Zertifikat des Servers ist abgelaufen oder noch nicht gültig. Prüfe das Datum dieses Geräts oder erneuere das Zertifikat.</string>
+    <string name="problem_tls_failed">Keine sichere Verbindung. Ist das der HTTPS-Port des Servers?</string>
+    <string name="problem_redirect">Der Server schickt die App zu %1$s. Die App folgt nicht, weil ihr Zugang sonst auch dorthin ginge. Gib die endgültige Adresse ein oder nimm den Sync-Pfad von der Weiterleitung aus.</string>
+    <string name="problem_no_device_sync">Unter dieser Adresse gibt es kein RetroArr mit Geräte-Sync. Prüfe die Adresse samt Pfad und ob RetroArr aktuell ist.</string>
+    <string name="problem_newer_server">Dieses RetroArr braucht eine neuere Version der App.</string>
+    <string name="problem_server_error">Der Server hat mit einem Fehler geantwortet. Versuche es später noch einmal.</string>
+    <string name="problem_request_refused">Der Server versteht die App nicht. Bitte melde das mit dem Diagnosetext.</string>
+    <string name="problem_server_says">Der Server hat abgelehnt: %1$s</string>
+    <string name="problem_not_paired">Der Zugang dieses Geräts lässt sich nicht mehr lesen. Kopple es neu. Deine Spiele bleiben.</string>
+    <string name="problem_invalid_code">Der Code ist falsch, verbraucht oder abgelaufen. Einen neuen gibt es in RetroArr unter Einstellungen → Geräte.</string>
+    <string name="problem_too_many_attempts">Zu viele Versuche. Warte ein paar Minuten.</string>
+    <plurals name="problem_too_many_attempts">
+        <item quantity="one">Zu viele Versuche. Warte %1$d Sekunde.</item>
+        <item quantity="other">Zu viele Versuche. Warte %1$d Sekunden.</item>
+    </plurals>
+    <string name="problem_access_withdrawn">RetroArr hat den Zugang dieses Geräts widerrufen. Kopple es neu, um weiterzumachen. Deine Spiele bleiben.</string>
+    <string name="problem_keystore">Der Schlüsselspeicher von Android funktioniert nicht, daher kann die App ihren Zugang nicht sicher ablegen. Starte das Gerät neu und koppele es mit einem neuen Code.</string>
+    <string name="problem_catalog_changed">Die Bibliothek auf dem Server ändert sich laufend. Versuche es in ein paar Minuten noch einmal.</string>
+    <string name="problem_not_started">Android hat den Sync nicht starten lassen. Öffne die App und versuche es noch einmal.</string>
+    <string name="problem_not_assigned">Das Spiel ist diesem Gerät nicht mehr zugeordnet.</string>
+    <string name="problem_hashing">Der Server ist mit den Prüfsummen nicht fertig geworden. Synchronisiere später noch einmal.</string>
+    <string name="problem_file_gone">Eine Datei dieses Spiels gibt es auf dem Server nicht mehr.</string>
+    <string name="problem_file_not_ready">Eine Datei dieses Spiels ändert sich gerade auf dem Server. Synchronisiere später noch einmal.</string>
+    <string name="problem_file_unavailable">Der Server kann eine Datei dieses Spiels gerade nicht lesen. Synchronisiere später noch einmal.</string>
+    <string name="problem_other_version">Der Server hat eine andere Version von %1$s geschickt als angekündigt. Synchronisiere später noch einmal.</string>
+    <string name="problem_range_rejected">Der Server hat den Download von %1$s nicht fortgesetzt.</string>
+    <string name="problem_checksum">%1$s kam zweimal beschädigt an. Prüfe die Datei auf dem Server und die Verbindung.</string>
+    <string name="problem_no_folder">Für %1$s ist kein Ordner gewählt.</string>
+    <string name="problem_folder_permission">Android hat den Zugriff auf den Zielordner entzogen. Wähle ihn unter Ordner noch einmal.</string>
+    <string name="problem_folder_gone">Der Zielordner ist nicht da. Steckt die Speicherkarte?</string>
+    <string name="problem_name_refused">Der Zielordner nimmt den Namen %1$s nicht an.</string>
+    <string name="problem_storage_refused">Der Speicher hat eine Datei nicht angenommen. Ist die Speicherkarte schreibgeschützt?</string>
+    <string name="problem_read_back">%1$s ließ sich nach dem Schreiben nicht richtig zurücklesen. Vielleicht ist die Speicherkarte defekt.</string>
+    <string name="problem_no_space">Nicht genug freier Speicher.</string>
+    <string name="problem_file_too_large">Die Speicherkarte kann keine Datei dieser Größe aufnehmen. Bei FAT32 ist bei 4 GB Schluss. Formatiere die Karte mit exFAT, dabei wird alles darauf gelöscht, oder lass dieses Spiel weg. Das bereits Geladene lässt sich unter Einstellungen, Temporäre Dateien löschen.</string>
+    <string name="problem_foreign_file">Dort liegt eine andere Datei, die nicht von dieser App ist. Sie bleibt: %1$s</string>
+    <string name="problem_two_games">Ein anderes Spiel braucht dieselbe Datei mit anderem Inhalt.\nDatei: %1$s\nSpiel: %2$s</string>
+    <string name="problem_not_confirmed">Dateien auf diesem Gerät unterscheiden sich vom Server. Stimme vor dem nächsten Sync zu, sie zu ersetzen: %1$s</string>
+    <string name="problem_unsafe_path">Der Server verwendet einen Namen, der hier nicht erlaubt ist: %1$s</string>
+</resources>

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using RetroArr.Core.Games;
 using RetroArr.Core.Download.History;
 using RetroArr.Core.Notifications;
+using RetroArr.Core.Sync;
 using RetroArr.Core.Wishlist;
 using System.Collections.Generic;
 using System.Text.Json;
@@ -38,6 +39,12 @@ namespace RetroArr.Core.Data
 
         // Wishlist price tracking
         public DbSet<WishlistPriceWatch> WishlistPriceWatches { get; set; }
+
+        // Device sync
+        public DbSet<SyncDevice> SyncDevices { get; set; }
+        public DbSet<SyncDeviceCollection> SyncDeviceCollections { get; set; }
+        public DbSet<SyncDeviceBiosFile> SyncDeviceBiosFiles { get; set; }
+        public DbSet<SyncFileHash> SyncFileHashes { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -265,6 +272,53 @@ namespace RetroArr.Core.Data
                     .HasDatabaseName("IX_WishlistPriceWatches_GameId_Provider");
                 entity.HasIndex(e => e.Provider)
                     .HasDatabaseName("IX_WishlistPriceWatches_Provider");
+            });
+
+            modelBuilder.Entity<SyncDevice>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+                entity.Property(e => e.PairingCodeHash).HasMaxLength(64);
+                entity.Property(e => e.TokenHash).HasMaxLength(64);
+                entity.HasIndex(e => e.TokenHash)
+                    .IsUnique()
+                    .HasDatabaseName("IX_SyncDevices_TokenHash");
+            });
+
+            modelBuilder.Entity<SyncDeviceCollection>(entity =>
+            {
+                entity.HasKey(e => new { e.DeviceId, e.CollectionId });
+                entity.HasOne(e => e.Device)
+                    .WithMany(d => d.Collections)
+                    .HasForeignKey(e => e.DeviceId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(e => e.Collection)
+                    .WithMany()
+                    .HasForeignKey(e => e.CollectionId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                entity.HasIndex(e => e.CollectionId)
+                    .HasDatabaseName("IX_SyncDeviceCollections_CollectionId");
+            });
+
+            modelBuilder.Entity<SyncDeviceBiosFile>(entity =>
+            {
+                entity.HasKey(e => new { e.DeviceId, e.FileName });
+                entity.Property(e => e.FileName).HasMaxLength(100);
+                entity.HasOne(e => e.Device)
+                    .WithMany(d => d.BiosFiles)
+                    .HasForeignKey(e => e.DeviceId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<SyncFileHash>(entity =>
+            {
+                entity.HasKey(e => new { e.GameId, e.FileKey });
+                entity.Property(e => e.FileKey).HasMaxLength(32);
+                entity.Property(e => e.Sha256).IsRequired().HasMaxLength(64);
+                entity.HasOne(e => e.Game)
+                    .WithMany()
+                    .HasForeignKey(e => e.GameId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
             // Pomelo makes indexed strings varchar(255) in the server's default

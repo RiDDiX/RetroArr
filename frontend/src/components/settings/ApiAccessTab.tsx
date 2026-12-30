@@ -75,7 +75,7 @@ const ApiAccessTab: React.FC<Props> = ({ t }) => {
       <h2>{t('apiAccessTitle') || 'API access'}</h2>
       <p className="settings-description">
         {t('apiAccessDesc') ||
-          'RetroArr accepts calls from localhost without authentication. LAN and remote clients must send this key as X-Api-Key. Rotate to lock out an old device.'}
+          'RetroArr accepts calls from localhost without authentication. LAN and remote clients must send this key as X-Api-Key. Rotate to lock out an old device. Paired devices keep their access; revoke it under Settings → Devices.'}
       </p>
 
       {error && <div className="alert alert-error">{error}</div>}

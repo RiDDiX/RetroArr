@@ -136,6 +136,10 @@ namespace RetroArr.Core.Data
                 var downloadBlacklist = await sourceContext.DownloadBlacklist.AsNoTracking().ToListAsync();
                 var priceWatches = await sourceContext.WishlistPriceWatches.AsNoTracking().ToListAsync();
                 var discoveredGames = await sourceContext.DiscoveredGames.AsNoTracking().ToListAsync();
+                var syncDevices = await sourceContext.SyncDevices.AsNoTracking().ToListAsync();
+                var syncDeviceCollections = await sourceContext.SyncDeviceCollections.AsNoTracking().ToListAsync();
+                var syncDeviceBiosFiles = await sourceContext.SyncDeviceBiosFiles.AsNoTracking().ToListAsync();
+                var syncFileHashes = await sourceContext.SyncFileHashes.AsNoTracking().ToListAsync();
 
                 // SQLite files from before the foreign keys can hold rows of deleted games or tags,
                 // which the target refuses and so fails the whole copy
@@ -167,6 +171,10 @@ namespace RetroArr.Core.Data
                 progress.RowCounts["DownloadBlacklist"] = (downloadBlacklist.Count, 0);
                 progress.RowCounts["WishlistPriceWatches"] = (priceWatches.Count, 0);
                 progress.RowCounts["DiscoveredGames"] = (discoveredGames.Count, 0);
+                progress.RowCounts["SyncDevices"] = (syncDevices.Count, 0);
+                progress.RowCounts["SyncDeviceCollections"] = (syncDeviceCollections.Count, 0);
+                progress.RowCounts["SyncDeviceBiosFiles"] = (syncDeviceBiosFiles.Count, 0);
+                progress.RowCounts["SyncFileHashes"] = (syncFileHashes.Count, 0);
 
                 var targetConnectionString = targetSettings.GetConnectionString(configPath);
                 var targetOptionsBuilder = new DbContextOptionsBuilder<RetroArrDbContext>();
@@ -192,7 +200,8 @@ namespace RetroArr.Core.Data
                 if (targetSettings.Type != DatabaseType.SQLite)
                 {
                     var tooLong = FindTooLongValues(targetContext.Model, platforms, games, gameFiles, collections, collectionGames, tags,
-                        gameTags, reviews, webhooks, downloadHistory, downloadBlacklist, priceWatches, discoveredGames);
+                        gameTags, reviews, webhooks, downloadHistory, downloadBlacklist, priceWatches, discoveredGames,
+                        syncDevices, syncDeviceBiosFiles, syncFileHashes);
                     if (tooLong.Count > 0)
                         throw new InvalidOperationException($"Some values are longer than the target allows, shorten them and try again: {string.Join("; ", tooLong)}");
                 }
@@ -229,6 +238,10 @@ namespace RetroArr.Core.Data
                     await InsertBatch(targetContext, downloadBlacklist);
                     await InsertBatch(targetContext, priceWatches);
                     await InsertBatch(targetContext, discoveredGames);
+                    await InsertBatch(targetContext, syncDevices);
+                    await InsertBatch(targetContext, syncDeviceCollections);
+                    await InsertBatch(targetContext, syncDeviceBiosFiles);
+                    await InsertBatch(targetContext, syncFileHashes);
 
                     // PostgreSQL identity sequences don't move past explicit ids; InnoDB's
                     // AUTO_INCREMENT does, and SQLite takes max(rowid) + 1.
@@ -262,6 +275,10 @@ namespace RetroArr.Core.Data
                 progress.RowCounts["DownloadBlacklist"] = (downloadBlacklist.Count, await targetContext.DownloadBlacklist.CountAsync());
                 progress.RowCounts["WishlistPriceWatches"] = (priceWatches.Count, await targetContext.WishlistPriceWatches.CountAsync());
                 progress.RowCounts["DiscoveredGames"] = (discoveredGames.Count, await targetContext.DiscoveredGames.CountAsync());
+                progress.RowCounts["SyncDevices"] = (syncDevices.Count, await targetContext.SyncDevices.CountAsync());
+                progress.RowCounts["SyncDeviceCollections"] = (syncDeviceCollections.Count, await targetContext.SyncDeviceCollections.CountAsync());
+                progress.RowCounts["SyncDeviceBiosFiles"] = (syncDeviceBiosFiles.Count, await targetContext.SyncDeviceBiosFiles.CountAsync());
+                progress.RowCounts["SyncFileHashes"] = (syncFileHashes.Count, await targetContext.SyncFileHashes.CountAsync());
 
                 // Check all row counts match
                 var mismatches = progress.RowCounts.Where(kv => kv.Value.Source != kv.Value.Target).ToList();
@@ -347,6 +364,7 @@ namespace RetroArr.Core.Data
         {
             var tables = new[]
             {
+                "SyncFileHashes", "SyncDeviceBiosFiles", "SyncDeviceCollections", "SyncDevices",
                 "DownloadBlacklist", "DownloadHistory", "DiscoveredGames", "WishlistPriceWatches",
                 "GameReviews", "GameTags", "CollectionGames",
                 "GameFiles", "Webhooks", "Tags", "Collections", "Games", "Platforms"
@@ -376,7 +394,7 @@ namespace RetroArr.Core.Data
         {
             "Platforms", "Games", "GameFiles", "Collections", "CollectionGames",
             "Tags", "GameTags", "GameReviews", "Webhooks", "DownloadHistory", "DownloadBlacklist",
-            "WishlistPriceWatches", "DiscoveredGames"
+            "WishlistPriceWatches", "DiscoveredGames", "SyncDevices"
         };
 
         private static async Task ResetPostgresSequences(RetroArrDbContext ctx)

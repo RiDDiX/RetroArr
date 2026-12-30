@@ -17,12 +17,18 @@ namespace RetroArr.Api.V3.Collections
     {
         private readonly RetroArrDbContext _context;
         private readonly WebhookQueue? _webhooks;
+        private readonly MediaScannerService? _scanner;
 
-        public CollectionController(RetroArrDbContext context, WebhookQueue? webhooks = null)
+        public CollectionController(RetroArrDbContext context, WebhookQueue? webhooks = null, MediaScannerService? scanner = null)
         {
             _context = context;
             _webhooks = webhooks;
+            _scanner = scanner;
         }
+
+        // What is taken from the devices while the library goes to another database would be back with that one
+        private ConflictObjectResult? Moving() => _scanner?.ScanHold == null ? null
+            : Conflict(new { message = "The library is being moved to another database. Remove games and collections after RetroArr has restarted." });
 
         private void PostUpdated(int id, string? name, string change) =>
             _webhooks?.Post(WebhookEvents.OnCollectionUpdated, new { collectionId = id, name, change });
@@ -33,6 +39,8 @@ namespace RetroArr.Api.V3.Collections
             // Projected in SQL: including the member games loaded every column of each one
             var collections = await _context.Collections
                 .AsNoTracking()
+                // In one query the cover is looked for again for each game
+                .AsSplitQuery()
                 .OrderBy(c => c.SortOrder)
                 .ThenBy(c => c.Name)
                 .Select(c => new
@@ -164,6 +172,7 @@ namespace RetroArr.Api.V3.Collections
         [HttpDelete("{id}")]
         public async Task<ActionResult> Delete(int id)
         {
+            if (Moving() is { } moving) return moving;
             var collection = await _context.Collections.FindAsync(id);
             if (collection == null)
                 return NotFound();
@@ -215,6 +224,7 @@ namespace RetroArr.Api.V3.Collections
         [HttpDelete("{id}/games/{gameId}")]
         public async Task<ActionResult> RemoveGame(int id, int gameId)
         {
+            if (Moving() is { } moving) return moving;
             var collectionGame = await _context.CollectionGames
                 .FirstOrDefaultAsync(cg => cg.CollectionId == id && cg.GameId == gameId);
 

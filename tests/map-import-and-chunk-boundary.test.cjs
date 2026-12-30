@@ -143,6 +143,10 @@ assert(
   program.includes('"Cache-Control"] = "no-cache, no-store, must-revalidate"'),
   'The index.html fallback must be served with no-cache to avoid stale chunk references'
 );
+assert(
+  !program.includes('UseDefaultFiles'),
+  '"/" must reach the index.html fallback too: as a static file it goes out without its headers'
+);
 
 // ---- GameDetails fast load: GetById must not block on a live IGDB fetch ----
 const gameController = read('src', 'RetroArr.Api.V3', 'Games', 'GameController.cs');

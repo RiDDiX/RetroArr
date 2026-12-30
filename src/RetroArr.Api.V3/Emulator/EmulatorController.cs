@@ -14,6 +14,7 @@ using RetroArr.Api.V3.Auth;
 using RetroArr.Core.Configuration;
 using RetroArr.Core.Data;
 using RetroArr.Core.Games;
+using RetroArr.Core.IO;
 
 namespace RetroArr.Api.V3.Emulator
 {
@@ -78,24 +79,6 @@ namespace RetroArr.Api.V3.Emulator
 
         private readonly ConfigurationService _configService;
 
-        // BIOS files by PlatformDefinitions.Id, under the names the platform's core opens
-        private static readonly Dictionary<int, string[]> PlatformBiosFiles = new()
-        {
-            { 20, new[] { "scph5500.bin", "scph5501.bin", "scph5502.bin", "scph7001.bin", "scph1001.bin", "scph101.bin", "psxonpsp660.bin", "ps1_rom.bin" } },
-            { 48, new[] { "disksys.rom" } },
-            { 50, new[] { "gb_bios.bin" } },
-            { 51, new[] { "gbc_bios.bin" } },
-            { 52, new[] { "gba_bios.bin" } },
-            { 53, new[] { "bios7.bin", "bios9.bin", "firmware.bin" } },
-            { 63, new[] { "bios_CD_U.bin", "bios_CD_E.bin", "bios_CD_J.bin" } },
-            { 66, new[] { "saturn_bios.bin", "sega_101.bin", "mpr-17933.bin" } },
-            { 81, new[] { "5200.rom" } },
-            { 82, new[] { "7800 BIOS (U).rom", "7800 BIOS (E).rom" } },
-            { 85, new[] { "lynxboot.img" } },
-            { 90, new[] { "syscard3.pce" } },
-            { 100, new[] { "neogeo.zip" } },
-        };
-
         // Games that do not start without one of these files. Taken from the cores' own loading code: their info files
         // call every BIOS optional, because the same cores also run systems without one.
         private static bool NeedsBios(int platformId, string romPath) => platformId switch
@@ -105,66 +88,23 @@ namespace RetroArr.Api.V3.Emulator
             _ => false
         };
 
-        // Whitelist of BIOS filenames that can be served. Anything else is rejected.
-        private static readonly HashSet<string> KnownBiosFiles = new(PlatformBiosFiles.Values.SelectMany(f => f), StringComparer.OrdinalIgnoreCase)
-        {
-            // No core of the player opens these
-            "sgb_bios.bin", "mpr-18811-mx1.bin", "mpr-19367-mx1.bin",
-            "3do_bios.bin", "PSP_bios.bin", "pcfx.rom", "pce-cd-bios.bin"
-        };
-
         private readonly ApiKeyService _apiKeyService;
+        private readonly BiosFiles _bios;
 
         public EmulatorController(RetroArrDbContext context, ConfigurationService configService, ApiKeyService apiKeyService)
         {
             _context = context;
             _configService = configService;
             _apiKeyService = apiKeyService;
+            _bios = new BiosFiles(configService);
         }
-
-        // The configured folder first; older versions reported the one below emulatorjs
-        private string[] BiosDirectories()
-        {
-            var mediaSettings = _configService.LoadMediaSettings();
-            var biosDir = string.IsNullOrWhiteSpace(mediaSettings.BiosPath)
-                ? Path.Combine(_configService.GetConfigDirectory(), "bios")
-                : mediaSettings.BiosPath;
-            return new[] { biosDir, Path.Combine(EmulatorJsPath, "bios") }.Distinct().ToArray();
-        }
-
-        // The BIOS files of each folder, read once per request
-        private List<string[]> ReadBiosFolders(string[] dirs)
-        {
-            var isPrivate = PrivateFiles();
-            return dirs.Select(dir =>
-            {
-                try
-                {
-                    return Directory.GetFiles(dir).Where(f => KnownBiosFiles.Contains(Path.GetFileName(f)) && IsInsideLibrary(f, dir)
-                        && MayServe(f, new[] { Path.GetExtension(f) }, isPrivate)).ToArray();
-                }
-                catch (DirectoryNotFoundException) { return Array.Empty<string>(); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    _logger.Warn($"[EmulatorJS] Could not read the BIOS folder {dir}: {ex.Message}");
-                    return Array.Empty<string>();
-                }
-            }).ToList();
-        }
-
-        // Dumps are often named in capitals. In one folder the exact name wins.
-        private static string? FindBios(List<string[]> folders, string filename) =>
-            folders.Select(files => files
-                    .Where(f => Path.GetFileName(f).Equals(filename, StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(f => Path.GetFileName(f) == filename).FirstOrDefault())
-                .FirstOrDefault(f => f != null);
 
         // With the name the core asks for, whatever case the file has
         private List<(string Name, string File)> FindPlatformBios(int platformId)
         {
-            var folders = ReadBiosFolders(BiosDirectories());
-            return PlatformBiosFiles.GetValueOrDefault(platformId, Array.Empty<string>())
-                .Select(name => (Name: name, File: FindBios(folders, name)!)).Where(bios => bios.File != null).ToList();
+            var folders = _bios.ReadFolders(_bios.Directories());
+            return BiosFiles.ByPlatform.GetValueOrDefault(platformId, Array.Empty<string>())
+                .Select(name => (Name: name, File: BiosFiles.Find(folders, name)!)).Where(bios => bios.File != null).ToList();
         }
 
         // Signed like the ROM link, null when the platform has no BIOS file here
@@ -181,18 +121,18 @@ namespace RetroArr.Api.V3.Emulator
         [HttpGet("bios")]
         public ActionResult ListBios()
         {
-            var dirs = BiosDirectories();
+            var dirs = _bios.Directories();
             var biosDir = dirs[0];
 
             try { Directory.CreateDirectory(biosDir); } catch { }
-            var folders = ReadBiosFolders(dirs);
+            var folders = _bios.ReadFolders(dirs);
 
-            var items = KnownBiosFiles
+            var items = BiosFiles.Known
                 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
                 .Select(filename => new
                 {
                     filename,
-                    present = FindBios(folders, filename) != null
+                    present = BiosFiles.Find(folders, filename) != null
                 })
                 .ToList();
 
@@ -202,13 +142,13 @@ namespace RetroArr.Api.V3.Emulator
         [HttpGet("bios/{filename}")]
         public ActionResult GetBios(string filename)
         {
-            if (string.IsNullOrWhiteSpace(filename) || !KnownBiosFiles.Contains(filename))
+            if (string.IsNullOrWhiteSpace(filename) || !BiosFiles.Known.Contains(filename))
             {
                 return NotFound(new { message = "Unknown BIOS filename." });
             }
 
-            var dirs = BiosDirectories();
-            var file = FindBios(ReadBiosFolders(dirs), filename);
+            var dirs = _bios.Directories();
+            var file = BiosFiles.Find(_bios.ReadFolders(dirs), filename);
             if (file == null)
             {
                 return NotFound(new { message = "BIOS file not present in configured folder.", biosDirectory = dirs[0] });
@@ -261,7 +201,7 @@ namespace RetroArr.Api.V3.Emulator
                 romUrl = isPlayable ? SignedUrl.Sign($"/api/v3/emulator/{gameId}/rom", _apiKeyService.GetApiKey(), DateTimeOffset.UtcNow, TimeSpan.FromDays(1)) : null,
                 biosUrl,
                 missingBios = isPlayable && biosUrl == null && NeedsBios(game.PlatformId, romPath!)
-                    ? new { files = PlatformBiosFiles[game.PlatformId], directory = BiosDirectories()[0] }
+                    ? new { files = BiosFiles.ByPlatform[game.PlatformId], directory = _bios.Directories()[0] }
                     : null,
                 message = isPlayable ? "Game can be played in browser" : "Platform not supported for web emulation"
             });
@@ -316,13 +256,13 @@ namespace RetroArr.Api.V3.Emulator
             // isn't configured yet so fresh installs still work.
             var mediaSettings = _configService.LoadMediaSettings();
             if (!string.IsNullOrWhiteSpace(mediaSettings.FolderPath)
-                && !IsInsideLibrary(romPath, mediaSettings.FolderPath))
+                && !ServedFiles.IsInside(romPath, mediaSettings.FolderPath))
             {
                 _logger.Warn($"Rejected /rom request for game {gameId}: path '{romPath}' is outside library root '{mediaSettings.FolderPath}'.");
                 return NotFound(new { error = "ROM file not found" });
             }
-            var isPrivate = PrivateFiles();
-            if (!MayServe(romPath, SupportedExtensions, isPrivate))
+            var isPrivate = _bios.PrivateFiles();
+            if (!ServedFiles.MayServe(romPath, SupportedExtensions, isPrivate))
             {
                 _logger.Warn($"Rejected /rom request for game {gameId}: '{romPath}' is no ROM file or links to one that may not be served.");
                 return NotFound(new { error = "ROM file not found" });
@@ -371,7 +311,7 @@ namespace RetroArr.Api.V3.Emulator
                 // GetFullPath throws on a NUL, and no file has one in its name
                 var path = reference.Contains('\0') ? null : Path.GetFullPath(Path.Combine(dir, reference.Replace('\\', Path.DirectorySeparatorChar)));
                 var file = companions.FirstOrDefault(c => c.Equals(path, StringComparison.OrdinalIgnoreCase));
-                if (file == null || !IsInsideLibrary(file, libraryRoot) || !MayServe(file, TrackExtensions, isPrivate))
+                if (file == null || !ServedFiles.IsInside(file, libraryRoot) || !ServedFiles.MayServe(file, TrackExtensions, isPrivate))
                 {
                     refused ??= reference;
                     return m.Value;
@@ -416,47 +356,6 @@ namespace RetroArr.Api.V3.Emulator
             return new EmptyResult();
         }
 
-        // A link may lead to another disk, but only to a file of a right type that is not private
-        private static bool MayServe(string path, IEnumerable<string> extensions, Func<string, bool> isPrivate)
-        {
-            try
-            {
-                var real = RealPath(path);
-                return System.IO.File.Exists(real) && extensions.Contains(Path.GetExtension(real), StringComparer.OrdinalIgnoreCase) && !isPrivate(real);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
-        }
-
-        // Tells whether a real path is in the config folder. The BIOS folders and a library in there are open.
-        private Func<string, bool> PrivateFiles()
-        {
-            var config = RealPath(_configService.GetConfigDirectory());
-            var open = BiosDirectories().Append(_configService.LoadMediaSettings().FolderPath)
-                .Where(Directory.Exists).Select(dir => RealPath(dir)).Where(dir => IsInsideLibrary(dir, config)).ToList();
-            return file => IsInsideLibrary(file, config) && !open.Any(dir => IsInsideLibrary(file, dir));
-        }
-
-        // The full path with every link on the way followed, one name at a time as the system does it
-        private static string RealPath(string path)
-        {
-            var links = 0;
-            return Follow(Path.GetFullPath(path));
-
-            string Follow(string path)
-            {
-                var real = Path.GetPathRoot(path)!;
-                foreach (var name in path[real.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var parent = real;
-                    real = Path.GetFullPath(Path.Combine(parent, name));
-                    if (new FileInfo(real).LinkTarget is not { } target) continue;
-                    if (++links > 40) throw new IOException($"Too many links: {path}"); // the limit of Linux, a circle never ends
-                    real = Follow(Path.Combine(parent, target));
-                }
-                return real;
-            }
-        }
-
         private static string NormalizeVersion(string? raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
@@ -466,22 +365,6 @@ namespace RetroArr.Api.V3.Emulator
                 trimmed = trimmed.Substring(1);
             }
             return trimmed;
-        }
-
-        private static bool IsInsideLibrary(string filePath, string? libraryRoot)
-        {
-            if (string.IsNullOrWhiteSpace(libraryRoot)) return false;
-            try
-            {
-                var fullFile = Path.GetFullPath(filePath);
-                var fullRoot = Path.GetFullPath(libraryRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-                return fullFile.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase)
-                    || fullFile.Equals(fullRoot.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
-            }
-            catch
-            {
-                return false;
-            }
         }
 
         [HttpGet("{gameId}/config")]
@@ -535,8 +418,7 @@ namespace RetroArr.Api.V3.Emulator
             }
         }
 
-        private string EmulatorJsPath => Environment.GetEnvironmentVariable("RetroArr_EMULATORJS_PATH")
-            ?? Path.Combine(_configService.GetConfigDirectory(), "emulatorjs");
+        private string EmulatorJsPath => _bios.EmulatorJsPath;
 
         // GitHub refuses requests without a User-Agent
         private static readonly HttpClient _httpClient = new HttpClient { DefaultRequestHeaders = { { "User-Agent", "RetroArr/1.0" } } };
@@ -1069,9 +951,9 @@ a {{ color:#89b4fa; }}
                 { "syscard3.pce", "PC Engine CD" },
             };
 
-            var biosDirs = BiosDirectories();
-            var biosFolders = ReadBiosFolders(biosDirs);
-            var biosStatus = knownBios.Select(kvp => new { file = kvp.Key, system = kvp.Value, found = FindBios(biosFolders, kvp.Key) != null }).ToList();
+            var biosDirs = _bios.Directories();
+            var biosFolders = _bios.ReadFolders(biosDirs);
+            var biosStatus = knownBios.Select(kvp => new { file = kvp.Key, system = kvp.Value, found = BiosFiles.Find(biosFolders, kvp.Key) != null }).ToList();
 
             return Ok(new
             {

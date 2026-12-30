@@ -9,12 +9,12 @@ import ThemeEditor from '../components/ThemeEditor';
 import DatabaseSettings from '../components/DatabaseSettings';
 import CacheSettings from '../components/CacheSettings';
 import ProxySettings from '../components/ProxySettings';
-import { MediaTab, PlatformsTab, MetadataProvidersTab, AccountsTab, IndexersTab, DownloadersTab, ImportExportTab, LoggingTab, WebhooksTab, ApiAccessTab, MonitorSettingsTab, RenameSettingsTab, LanCacheTab } from '../components/settings';
+import { MediaTab, PlatformsTab, MetadataProvidersTab, AccountsTab, IndexersTab, DownloadersTab, ImportExportTab, LoggingTab, WebhooksTab, ApiAccessTab, MonitorSettingsTab, RenameSettingsTab, LanCacheTab, DevicesTab } from '../components/settings';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faFolderOpen, faLayerGroup, faTags, faUserCircle, faSearch, faDownload, faGamepad,
   faPalette, faGlobe, faFileImport, faTerminal, faDatabase,
-  faMemory, faClipboardList, faBell, faKey, faNetworkWired, faRobot
+  faMemory, faClipboardList, faBell, faKey, faNetworkWired, faRobot, faMobileScreen
 } from '@fortawesome/free-solid-svg-icons';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 
@@ -52,6 +52,7 @@ const Settings: React.FC = () => {
   const tabs: TabDef[] = [
     { id: 'media',        label: t('settingsMedia') || 'Media',                       icon: faFolderOpen,    group: 'library' },
     { id: 'platforms',    label: t('platforms') || 'Platforms',                        icon: faLayerGroup,    group: 'library' },
+    { id: 'devices',      label: t('devices') || 'Devices',                            icon: faMobileScreen,  group: 'library' },
     { id: 'metadata',     label: t('settingsMetadataProviders') || 'Metadata Providers', icon: faTags,         group: 'connections' },
     { id: 'accounts',     label: t('settingsAccounts') || 'Accounts',                   icon: faUserCircle,    group: 'connections' },
     { id: 'proxy',        label: t('settingsProxy') || 'Proxy',                         icon: faNetworkWired,  group: 'connections' },
@@ -204,6 +205,10 @@ const Settings: React.FC = () => {
 
         {currentTab === 'cache' && (
           <CacheSettings />
+        )}
+
+        {currentTab === 'devices' && (
+          <DevicesTab language={language} t={t} />
         )}
 
         {currentTab === 'webhooks' && (
