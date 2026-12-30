@@ -1,3 +1,9 @@
+## v1.0.250 (2026-12-30)
+
+### Changes
+- feat: add device sync with pairing, sync API v1 and Android client (f54ce3d)
+- fix(deps): resolve 9 alerts in html-webpack-plugin, jsdom, minimatch (e49e248)
+
 ## v1.0.249 (2026-12-30)
 
 ### Changes
