@@ -95,8 +95,10 @@ class GameActivity : Page(R.string.details) {
         val leftover = game.installed?.files.orEmpty().filter { !it.current }
         if (plans.isNotEmpty()) {
             heading(getString(R.string.files))
+            val target = game.plan!!.target!!
+            if (graph.settings.secondTree != null) graph.volumes.of(target.tree.uri)?.let { text(it.label, R.color.text_soft) }
             for (plan in plans) {
-                text(game.plan!!.target!!.path(plan.file.path) + "\n" + texts.size(plan.file.size) + " · " + getString(word(plan)))
+                text(target.path(plan.file.path) + "\n" + texts.size(plan.file.size) + " · " + getString(word(plan)))
             }
         } else if (game.state == GameState.NOT_OFFERED && present.isNotEmpty()) {
             heading(getString(R.string.files))
@@ -132,7 +134,7 @@ class GameActivity : Page(R.string.details) {
         show { text(getString(R.string.checking_files)) }
         local({
             try {
-                Planner(graph.targets(), graph.localFiles, stop).plan(game.set!!, Reading.ALL)
+                Planner(graph.targets(), graph.localFiles, graph.volumes, stop).plan(game.set!!, Reading.ALL)
             } catch (e: StoppedException) {
                 // The screen is gone.
             }

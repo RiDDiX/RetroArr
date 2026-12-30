@@ -22,6 +22,9 @@ import java.io.FileNotFoundException
  */
 class TestStorage : DocumentsProvider() {
     lateinit var folder: File
+
+    /** Other storages behind the same provider, by their id. */
+    val others = mutableMapOf<String, File>()
     var canRename = true
     var gone = false
     var denied = false
@@ -143,12 +146,16 @@ class TestStorage : DocumentsProvider() {
 
     private fun fileOf(documentId: String): File {
         if (denied) throw SecurityException("Permission Denial")
-        if (gone) throw FileNotFoundException("No root for $ROOT")
-        val path = documentId.removePrefix("$ROOT:")
-        return if (path.isEmpty()) folder else File(folder, path)
+        val (root, path) = documentId.split(':', limit = 2)
+        if (gone && root == ROOT) throw FileNotFoundException("No root for $ROOT")
+        val top = others[root] ?: folder
+        return if (path.isEmpty()) top else File(top, path)
     }
 
-    private fun idOf(file: File) = "$ROOT:" + file.relativeTo(folder).path
+    private fun idOf(file: File): String {
+        val (root, top) = others.entries.find { file.startsWith(it.value) }?.toPair() ?: (ROOT to folder)
+        return "$root:" + file.relativeTo(top).path
+    }
 
     private fun free(parent: File, name: String): File {
         val taken = parent.list().orEmpty().map { it.lowercase() }.toSet()
@@ -179,8 +186,8 @@ class TestStorage : DocumentsProvider() {
         }
 
         /** What the picker returns for [path], with the permission the app keeps. */
-        fun pick(context: Context, path: String = "", authority: String = AUTHORITY): Uri {
-            val tree = DocumentsContract.buildTreeDocumentUri(authority, "$ROOT:$path")
+        fun pick(context: Context, path: String = "", authority: String = AUTHORITY, root: String = ROOT): Uri {
+            val tree = DocumentsContract.buildTreeDocumentUri(authority, "$root:$path")
             val resolver: ContentResolver = context.contentResolver
             resolver.takePersistableUriPermission(
                 tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,

@@ -88,7 +88,9 @@ class Texts(private val context: Context) {
         GameState.UNASSIGNED -> text(R.string.state_unassigned)
     }
 
-    fun place(place: Place): String = when {
+    fun place(place: Place): String = placeAlone(place) + place.second?.let { "\n" + placeAlone(it) }.orEmpty()
+
+    private fun placeAlone(place: Place): String = when {
         place.path != null -> place.path + if (place.isNew) text(R.string.folder_is_new) else ""
         place.problem != null -> problem(place.problem.problem, place.problem.detail)
         else -> text(R.string.choose_folder)

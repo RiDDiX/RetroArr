@@ -13,7 +13,9 @@ Device sync needs the Docker or headless installation; the desktop app only list
 1. Make a collection, for example "RP5 – Offline", and add games to it.
 2. **Settings → Devices**: enter a name and choose **Add device**. Tick the collections the device may download.
 3. Choose **Pair**. RetroArr shows a code that works once within ten minutes.
-4. In the app, enter the server address and the code.
+4. Install `RetroArr-Sync-<version>-Android.apk` from the [releases](https://github.com/RiDDiX/RetroArr/releases) on the device (Android 8.0 or newer). In the app, enter the server address and the code.
+
+Games on two storages, for example the internal one and the SD card? Pick a **Second folder** under **Folders** in the app. A game that is in one of the two folders stays there and is not loaded twice; a new one goes where more space is free. While one of the storages is missing, games the app can't find on the other are skipped, because they could be on the missing one. A platform with a folder of its own does not use the second folder.
 
 A device gets only the games of its collections, and BIOS files you release one by one. It never sees RetroArr's API key. **Revoke access** refuses every further request; only a file that is being sent at that moment still finishes. The games on the device stay.
 
@@ -94,11 +96,11 @@ A new API key for RetroArr does not end the access of paired devices, use **Revo
 
 ## Building the app
 
-It needs JDK 17 or newer and the Android SDK. RetroArr's own build and the Docker image don't use either.
+It needs JDK 17 or newer and the Android SDK. The Docker image doesn't use either.
 
 ```bash
 cd clients/android
 ./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
 
-The APK is `app/build/outputs/apk/debug/app-debug.apk`. It is signed with the debug key of the machine that built it, so an APK from another machine can't update it.
+The APK is `app/build/outputs/apk/debug/app-debug.apk`. It is signed with the debug key of the machine that built it, so it can't update the app from the releases or from another machine; uninstall that one first.

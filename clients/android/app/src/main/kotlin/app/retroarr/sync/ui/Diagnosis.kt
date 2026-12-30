@@ -34,6 +34,7 @@ class Diagnosis(private val context: Context, private val graph: Graph) {
             "Network: ${graph.networks.problem(anyNetwork = false) ?: "Wi-Fi or Ethernet"}, any allowed: ${yes(settings.anyNetwork)}",
             "BIOS files: ${yes(settings.syncBios)}",
             "Base folder: " + (settings.baseTree?.let(::folder) ?: "none"),
+            "Second folder: " + (settings.secondTree?.let(::folder) ?: "none"),
         )
         graph.platformFolders.all().values.mapNotNull { it.tree }.mapTo(lines) { "Own folder: " + folder(it) }
         graph.volumes.all().mapTo(lines) { "Volume ${it.kind}: free ${size(it.free)}" }

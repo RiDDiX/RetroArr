@@ -93,6 +93,11 @@
     <string name="folders_help">Die Spiele kommen in normale Ordner, die deine Emulatoren und dein Frontend lesen können. Wähle den Ordner, der für jede Plattform einen Ordner enthält, zum Beispiel ROMs auf der Speicherkarte. Die oberste Ebene des internen Speichers und den Ordner Download erlaubt Android nicht, die oberste Ebene der Speicherkarte meist auch nicht. Lege dort zuerst einen Ordner an.</string>
     <string name="folders_no_platforms">Die Plattformen erscheinen hier, sobald der Katalog gelesen ist.</string>
     <string name="base_folder">Basisordner</string>
+    <string name="second_folder">Zweiter Ordner</string>
+    <string name="second_folder_unused">Nicht benutzt. Mit einem zweiten Ordner, zum Beispiel im internen Speicher, kommt jedes neue Spiel dorthin, wo mehr Platz frei ist.</string>
+    <string name="second_folder_help">%1$s\n\nEin Spiel, das schon in einem der beiden Ordner liegt, bleibt dort. Ein neues kommt dorthin, wo mehr Platz frei ist. Ohne den zweiten Ordner sieht die App die Spiele darin nicht mehr, löscht aber keins.</string>
+    <string name="second_folder_remove">Kein zweiter Ordner</string>
+    <string name="second_folder_same">Das ist schon der Basisordner. Wähle einen anderen.</string>
     <string name="choose_folder">Ordner wählen</string>
     <string name="folder_is_new">" (neu)"</string>
     <string name="platforms">Plattformen</string>

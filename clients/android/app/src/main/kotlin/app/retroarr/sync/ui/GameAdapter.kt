@@ -112,7 +112,7 @@ class GameAdapter(
             else -> R.color.text_soft
         }
 
-        fun color(place: Place) = if (place.path == null) R.color.warn else R.color.text_soft
+        fun color(place: Place) = if (place.path == null || place.second?.problem != null) R.color.warn else R.color.text_soft
     }
 }
 

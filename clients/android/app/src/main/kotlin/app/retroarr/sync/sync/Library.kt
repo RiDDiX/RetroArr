@@ -46,7 +46,7 @@ class LibraryView(
     val collections: List<String>,
     val games: List<Game>,
     val chosen: Set<String>,
-    /** Free bytes where the base folder is, null when Android doesn't tell. */
+    /** Free bytes where the base folder and the second one are, null when Android doesn't tell. */
     val free: Long?,
 )
 
@@ -127,7 +127,7 @@ class Library(private val graph: Graph) {
         val catalog = server?.let(graph.catalog::load)
         val known = graph.localFiles.all()
         val targets = graph.targets()
-        val planner = Planner(targets, graph.localFiles, find = known::get)
+        val planner = Planner(targets, graph.localFiles, graph.volumes, find = known::get)
         val installed = graph.localFiles.installed()
         val ofServer = installed.filter { it.server == server }.associateBy { it.setId }
         val chosen = server?.let(graph.catalog::selection).orEmpty()
@@ -161,9 +161,14 @@ class Library(private val graph: Graph) {
             collections = catalog?.collections.orEmpty(),
             games = games + unassigned(games, installed, targets),
             chosen = chosen,
-            free = settings.baseTree?.let { graph.volumes.free(it, null) },
+            free = free(),
         ).also { last = it }
     }
+
+    private fun free(): Long? = listOfNotNull(settings.baseTree, settings.secondTree)
+        .distinctBy { graph.volumes.of(it)?.id ?: it }
+        .map { graph.volumes.free(it, null) ?: return null }
+        .ifEmpty { null }?.sum()
 
     private fun state(plan: SetPlan, collision: String?): GameState = when {
         plan.isPresent -> GameState.PRESENT

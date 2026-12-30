@@ -12,7 +12,7 @@ JDK 17 or newer and an Android SDK with platform 36 and build-tools 36.0.0. `AND
 ./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
 
-The APK is `app/build/outputs/apk/debug/app-debug.apk`, signed with the debug key of the machine that built it. The tests run on the JVM with self-made data, a local HTTPS server and a document provider that can refuse, fill up or disappear.
+The APK is `app/build/outputs/apk/debug/app-debug.apk`, signed with the debug key of the machine that built it. The APK of a release is built and signed by `release.yml`. The tests run on the JVM with self-made data, a local HTTPS server and a document provider that can refuse, fill up or disappear.
 
 ## Parts
 

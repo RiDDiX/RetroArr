@@ -21,10 +21,10 @@ import app.retroarr.sync.net.Platform
 import app.retroarr.sync.store.Catalog
 import app.retroarr.sync.store.PlatformFolder
 
-/** The base folder, and which of its subfolders each platform uses. */
+/** The base folder, a second one, and which subfolders each platform uses. */
 class FoldersActivity : Page(R.string.folders) {
 
-    /** The platform a folder is being picked for, null for the base folder. */
+    /** The platform a folder is being picked for, null for the base folder, or [SECOND]. */
     private var picking: String? = null
     private var isReading = false
     private var failure: SyncException? = null
@@ -79,6 +79,12 @@ class FoldersActivity : Page(R.string.folders) {
         text(getString(R.string.folders_help))
         val base = graph.settings.baseTree
         row(getString(R.string.base_folder), base?.let(::describe) ?: getString(R.string.choose_folder)) { pick(null, base) }
+        if (base != null) {
+            val second = graph.settings.secondTree
+            row(getString(R.string.second_folder), second?.let(::describe) ?: getString(R.string.second_folder_unused)) {
+                if (second == null) pick(SECOND, null) else editSecond(second)
+            }
+        }
         heading(getString(R.string.platforms))
         if (places.isEmpty()) {
             text(getString(R.string.folders_no_platforms), R.color.text_soft)
@@ -99,6 +105,15 @@ class FoldersActivity : Page(R.string.folders) {
 
     private fun accept(platforms: List<Platform>) =
         local({ graph.targets().accept(platforms) }) { finish() }
+
+    private fun editSecond(second: Uri) {
+        AlertDialog.Builder(this).setTitle(R.string.second_folder)
+            .setMessage(getString(R.string.second_folder_help, describe(second)))
+            .setPositiveButton(R.string.own_folder) { _, _ -> pick(SECOND, second) }
+            .setNeutralButton(R.string.second_folder_remove) { _, _ -> local({ graph.settings.secondTree = null }) { load() } }
+            .setNegativeButton(R.string.back, null)
+            .show()
+    }
 
     private fun edit(place: Place) {
         val platform = place.platform
@@ -168,17 +183,26 @@ class FoldersActivity : Page(R.string.folders) {
             return
         }
         val slug = picking
+        if (slug == SECOND && tree == graph.settings.baseTree) {
+            Toast.makeText(this, R.string.second_folder_same, Toast.LENGTH_LONG).show()
+            return
+        }
         local({
-            if (slug != null) {
+            if (slug == SECOND) {
+                graph.settings.secondTree = tree
+            } else if (slug != null) {
                 graph.platformFolders.set(slug, PlatformFolder(tree, ""))
             } else if (tree != graph.settings.baseTree) {
                 graph.platformFolders.forgetSubfolders()
                 graph.settings.baseTree = tree
+                if (tree == graph.settings.secondTree) graph.settings.secondTree = null
             }
         }) { load() }
     }
 
     private companion object {
+        /** No slug has a slash. */
+        const val SECOND = "/second"
         const val PICKING = "picking"
         const val PICK = 1
     }

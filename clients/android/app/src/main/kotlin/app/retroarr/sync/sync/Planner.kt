@@ -6,6 +6,7 @@ import app.retroarr.sync.SyncException
 import app.retroarr.sync.files.Doc
 import app.retroarr.sync.files.Target
 import app.retroarr.sync.files.Targets
+import app.retroarr.sync.files.Volumes
 import app.retroarr.sync.files.hex
 import app.retroarr.sync.files.isSafePath
 import app.retroarr.sync.files.nameKey
@@ -79,9 +80,54 @@ enum class Reading { NONE, DOUBTFUL, ALL }
 class Planner(
     private val targets: Targets,
     private val files: LocalFiles,
+    private val volumes: Volumes,
     private val stop: StopSignal = StopSignal(),
     private val find: (document: String) -> LocalFile? = files::find,
 ) {
+    private val chosen = HashMap<String, Target>()
+
+    /** Free bytes by volume, less what the games that got their folder will take. */
+    private val room = HashMap<String, Long>()
+
+    /**
+     * The folder of [set], the same as long as this object lives. A game stays on the storage it is on, a new one goes
+     * where more is free. Null when the user has not picked a folder.
+     */
+    fun target(set: GameSet): Target? {
+        chosen[set.setId]?.let { return it }
+        val all = targets.of(set.platform)
+        val target = if (all.size < 2) all.firstOrNull()?.getOrThrow() else {
+            // On a card that is out the game could be as well, so that one fails instead of loading it twice.
+            holder(set, all.mapNotNull { it.getOrNull() }) ?: roomiest(set, all.map { it.getOrThrow() })
+        }
+        return target?.also { chosen[set.setId] = it }
+    }
+
+    /** The folder that has files of [set]. If several do, the one with the server's content, then the one that could have it. */
+    private fun holder(set: GameSet, targets: List<Target>): Target? = targets.map { target ->
+        target to set.files.mapNotNull { file ->
+            target.tree.find(target.path(file.path))?.let { Triple(file, it, find(it.key)?.sha256) }
+        }
+    }.filter { it.second.isNotEmpty() }.maxWithOrNull(
+        compareBy(
+            { (_, there) -> there.count { (file, _, sha256) -> sha256 != null && sha256 == file.sha256 } },
+            { (_, there) -> there.count { (file, doc, sha256) -> sha256 == null && doc.size == file.size } },
+            { (_, there) -> there.size },
+        ),
+    )?.first
+
+    /** The first folder when Android doesn't tell how much is free. */
+    private fun roomiest(set: GameSet, targets: List<Target>): Target {
+        val places = targets.map { target ->
+            val volume = volumes.of(target.tree.uri) ?: return targets.first()
+            if (volume.id !in room) room[volume.id] = volume.free ?: return targets.first()
+            target to volume.id
+        }
+        val (target, id) = places.maxBy { room.getValue(it.second) }
+        room[id] = room.getValue(id) - set.size
+        return target
+    }
+
     /**
      * Files whose content is not known for sure stay [Local.UNCHECKED] if they are not to be read. Trouble with the
      * target folder is part of the result.
@@ -97,7 +143,7 @@ class Planner(
             return SetPlan(set, null, emptyList(), Problem.UNSAFE_PATH, set.title)
         }
         val target = try {
-            targets.of(set.platform) ?: return SetPlan(set, null, emptyList(), Problem.NO_FOLDER, set.platform.name)
+            target(set) ?: return SetPlan(set, null, emptyList(), Problem.NO_FOLDER, set.platform.name)
         } catch (e: SyncException) {
             return SetPlan(set, null, emptyList(), e.problem, e.detail)
         }
@@ -156,9 +202,10 @@ class Planner(
     fun collisions(sets: Collection<GameSet>): Map<String, String> {
         class Wish(val set: GameSet, val path: String, val sha256: String)
 
-        val wishes = sets.filter { it.canBeChosen }.flatMap { set ->
+        // The biggest first, small ones still find room later.
+        val wishes = sets.filter { it.canBeChosen }.sortedByDescending { it.size }.flatMap { set ->
             val target = try {
-                targets.of(set.platform)
+                target(set)
             } catch (e: SyncException) {
                 null
             }

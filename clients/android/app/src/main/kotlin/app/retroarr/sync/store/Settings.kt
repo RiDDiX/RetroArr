@@ -26,6 +26,11 @@ class Settings(context: Context) {
         get() = values.getString("baseTree", null)?.let(Uri::parse)
         set(value) = put { putString("baseTree", value?.toString()) }
 
+    /** Another folder like the base folder, mostly on another storage. */
+    var secondTree: Uri?
+        get() = values.getString("secondTree", null)?.let(Uri::parse)
+        set(value) = put { putString("secondTree", value?.toString()) }
+
     var anyNetwork: Boolean
         get() = values.getBoolean("anyNetwork", false)
         set(value) = put { putBoolean("anyNetwork", value) }

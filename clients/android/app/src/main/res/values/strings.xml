@@ -95,6 +95,11 @@
     <string name="folders_help">Games go into normal folders that your emulators and your frontend can read. Pick the folder that has a folder for each platform, for example ROMs on the memory card. Android does not allow the top of the internal storage or the Download folder, and usually not the top of the memory card either, so make a folder there first.</string>
     <string name="folders_no_platforms">The platforms appear here once the catalog has been read.</string>
     <string name="base_folder">Base folder</string>
+    <string name="second_folder">Second folder</string>
+    <string name="second_folder_unused">Not used. With one, for example on the internal storage, each new game goes where more space is free.</string>
+    <string name="second_folder_help">%1$s\n\nA game that is already in one of the two folders stays there. A new one goes where more space is free. Without the second folder the app no longer sees the games in it, but deletes none.</string>
+    <string name="second_folder_remove">No second folder</string>
+    <string name="second_folder_same">This is the base folder already. Pick another one.</string>
     <string name="choose_folder">Choose a folder</string>
     <string name="folder_is_new">" (new)"</string>
     <string name="platforms">Platforms</string>

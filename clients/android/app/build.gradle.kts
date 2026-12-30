@@ -1,6 +1,14 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
 }
+
+// The app carries the version of the RetroArr release it ships with
+val release = (JsonSlurper().parseText(
+    providers.fileContents(rootProject.layout.projectDirectory.file("../../package.json")).asText.get()
+) as Map<*, *>)["version"] as String
+val keystore = providers.environmentVariable("ANDROID_KEYSTORE_FILE").orNull
 
 android {
     namespace = "app.retroarr.sync"
@@ -13,8 +21,19 @@ android {
         // With 37 Android 17 wants a permission for the local network. Below that the app reaches a server at home as is.
         //noinspection OldTargetApi
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = release.split(".").map(String::toInt).let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch }
+        versionName = release
+    }
+
+    if (keystore != null) {
+        val password = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").get()
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = password
+            keyAlias = "retroarr-sync"
+            keyPassword = password
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
     }
 
     buildFeatures {

@@ -26,7 +26,7 @@ class SyncEngine(
     private val settings = graph.settings
     private val queue = graph.queue
     private val targets = graph.targets()
-    private val planner = Planner(targets, graph.localFiles, stop)
+    private val planner = Planner(targets, graph.localFiles, graph.volumes, stop)
     private val publisher = graph.publisher(targets, stop) { count ->
         copied += count
         report(Work.COPYING, copied, copyBytes)
@@ -193,7 +193,7 @@ class SyncEngine(
 
     private fun sync(setId: String): QueueStatus {
         val set = sets[setId] ?: throw SyncException(Problem.NOT_ASSIGNED)
-        val tree = targets.of(set.platform)?.tree?.uri
+        val tree = planner.target(set)?.tree?.uri
         for ((place, reason) in unsettled) {
             // What waits on a card that is out does not keep the game from another one.
             if (place.first == setId && (place.second == tree || !reason.isFolderLost)) throw reason

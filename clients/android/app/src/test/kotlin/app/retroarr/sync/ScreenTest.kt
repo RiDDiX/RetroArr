@@ -346,7 +346,7 @@ class ScreenTest {
         val screen = open(DiagnosisActivity::class.java)
         screen.press("Copy")
         val clipboard = device.context.getSystemService(ClipboardManager::class.java)
-        assertTrue(clipboard.primaryClip!!.getItemAt(0).text.startsWith("RetroArr Sync 0.1.0"))
+        assertTrue(clipboard.primaryClip!!.getItemAt(0).text.startsWith("RetroArr Sync ${BuildConfig.VERSION_NAME}"))
     }
 
     @Test
@@ -509,6 +509,29 @@ class ScreenTest {
         controllers.single { it.get() === review }.pause().stop().start().resume()
         await("the review") { review.words.any { "Game 50" in it } }
         assertTrue("${review.words.size}", review.words.size < 20)
+    }
+
+    @Test
+    fun `a second folder can be picked, but not the base folder again`() {
+        addGames()
+        device.refresh()
+        File(device.roms.parentFile, "Games/PSX").mkdirs()
+        val folders = open(FoldersActivity::class.java)
+        folders.await("Not used.")
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        fun pick(name: String) {
+            folders.press("Second folder")
+            val request = shadowOf(folders).nextStartedActivityForResult.intent
+            val tree = TestStorage.pick(device.context, name)
+            shadowOf(folders).receiveResult(request, Activity.RESULT_OK, Intent().setData(tree).addFlags(flags))
+        }
+        pick("ROMs")
+        assertEquals(null, graph.settings.secondTree)
+        pick("Games")
+        folders.await("ROMs/gb (new)\nGames/gb (new)")
+        // The folder PSX is there, whatever its case.
+        assertTrue(folders.words.any { it.endsWith("\nGames/psx") })
+        assertEquals("ROMs", graph.settings.baseTree!!.lastPathSegment!!.substringAfter(':'))
     }
 
     @Test
