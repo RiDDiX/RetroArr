@@ -693,9 +693,11 @@ export const settingsApi = {
 // -- Collections --
 export const collectionsApi = {
   getAll: () => apiClient.get<Collection[]>('/collection'),
-  create: (data: FormData | Partial<Collection>) => apiClient.post('/collection', data),
+  create: (data: FormData | Partial<Collection>) => apiClient.post<Collection>('/collection', data),
   update: (id: number, data: FormData | Partial<Collection>) => apiClient.put(`/collection/${id}`, data),
   delete: (id: number) => apiClient.delete(`/collection/${id}`),
+  addGame: (id: number, gameId: number) => apiClient.post(`/collection/${id}/games`, { gameId }),
+  removeGame: (id: number, gameId: number) => apiClient.delete(`/collection/${id}/games/${gameId}`),
 };
 
 // -- Reviews --

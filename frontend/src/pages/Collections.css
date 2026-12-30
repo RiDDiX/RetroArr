@@ -200,6 +200,14 @@
   color: var(--collection-color, var(--ctp-mauve));
 }
 
+.btn-add-games {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 6px 12px;
+}
+
 .collection-preview {
   display: flex;
   padding: 0 16px 16px;

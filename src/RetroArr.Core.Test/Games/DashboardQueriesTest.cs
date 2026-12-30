@@ -252,6 +252,64 @@ namespace RetroArr.Core.Test.Games
         [TestCase(DatabaseType.SQLite, null)]
         [TestCase(DatabaseType.PostgreSQL, "RETROARR_TEST_PG")]
         [TestCase(DatabaseType.MariaDB, "RETROARR_TEST_MARIADB")]
+        public async Task CollectionGames_AreAddedAndRemoved_AndGiveTheCover(DatabaseType type, string? variable)
+        {
+            var options = Database(type, variable);
+            var games = new[] { ("A", "a.jpg"), ("B", null), ("C", "c.jpg") }
+                .Select(g => new Game { Title = g.Item1, PlatformId = Nes, Images = { CoverUrl = g.Item2 } }).ToArray();
+            var collection = new Collection { Name = "Picks" };
+            using (var ctx = new RetroArrDbContext(options))
+            {
+                ctx.AddRange(games);
+                ctx.Add(collection);
+                await ctx.SaveChangesAsync();
+            }
+
+            async Task<ActionResult> Add(int gameId)
+            {
+                using var ctx = new RetroArrDbContext(options);
+                return await new CollectionController(ctx).AddGame(collection.Id, new AddGameToCollectionRequest { GameId = gameId });
+            }
+            async Task<ActionResult> Remove(int gameId)
+            {
+                using var ctx = new RetroArrDbContext(options);
+                return await new CollectionController(ctx).RemoveGame(collection.Id, gameId);
+            }
+            async Task<string> State()
+            {
+                using var ctx = new RetroArrDbContext(options);
+                var row = JArray.FromObject(((OkObjectResult)(await new CollectionController(ctx).GetAll()).Result!).Value!).Single();
+                return $"{string.Join(",", row["Games"]!.Select(g => g["Title"]))} {row["CoverUrl"]}";
+            }
+
+            foreach (var game in games) Assert.That(await Add(game.Id), Is.InstanceOf<OkObjectResult>());
+            Assert.That(await State(), Is.EqualTo("A,B,C a.jpg"));
+            Assert.That(await Add(games[0].Id), Is.InstanceOf<BadRequestObjectResult>());
+            Assert.That(await Add(-1), Is.InstanceOf<NotFoundObjectResult>());
+
+            Assert.That(await Remove(games[1].Id), Is.InstanceOf<NoContentResult>());
+            Assert.That(await State(), Is.EqualTo("A,C a.jpg"));
+            await Remove(games[0].Id);
+            Assert.That(await State(), Is.EqualTo("C c.jpg"));
+            using (var ctx = new RetroArrDbContext(options))
+            {
+                (await ctx.Games.FindAsync(games[2].Id))!.Images.CoverUrl = "new.jpg";
+                await ctx.SaveChangesAsync();
+            }
+            Assert.That(await State(), Is.EqualTo("C new.jpg"));
+            await Remove(games[2].Id);
+            Assert.That(await State(), Is.EqualTo(" "));
+            Assert.That(await Remove(games[2].Id), Is.InstanceOf<NotFoundResult>());
+
+            await Add(games[0].Id);
+            using (var ctx = new RetroArrDbContext(options))
+                await new CollectionController(ctx).Update(collection.Id, new UpdateCollectionRequest { CoverUrl = "own.jpg" });
+            Assert.That(await State(), Is.EqualTo("A own.jpg"));
+        }
+
+        [TestCase(DatabaseType.SQLite, null)]
+        [TestCase(DatabaseType.PostgreSQL, "RETROARR_TEST_PG")]
+        [TestCase(DatabaseType.MariaDB, "RETROARR_TEST_MARIADB")]
         public async Task ReviewStats_CountTheReviews(DatabaseType type, string? variable)
         {
             var options = Database(type, variable);

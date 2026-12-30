@@ -10,13 +10,17 @@ import {
   faCheck
 } from '@fortawesome/free-solid-svg-icons';
 import { Modal } from '../components/ui';
+import CollectionGames from '../components/CollectionGames';
+import { useTranslation } from '../i18n/translations';
 import './Collections.css';
 
 const Collections: React.FC = () => {
+  const { t } = useTranslation();
   const [collections, setCollections] = useState<Collection[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingCollection, setEditingCollection] = useState<Collection | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     name: '',
@@ -103,6 +107,7 @@ const Collections: React.FC = () => {
   const openCreateModal = () => { setError(null); setShowCreateModal(true); };
   const closeModal = () => { setShowCreateModal(false); setEditingCollection(null); setError(null); };
   const modalOpen = showCreateModal || !!editingCollection;
+  const openCollection = collections.find(c => c.id === openId);
 
   const colorOptions = [
     'var(--ctp-mauve)', 'var(--ctp-blue)', 'var(--ctp-green)', 'var(--ctp-yellow)', 
@@ -144,8 +149,7 @@ const Collections: React.FC = () => {
             key={collection.id} 
             className="collection-card"
             style={{ '--collection-color': collection.color } as React.CSSProperties}
-            // There is no collection page: the card opens its edit dialog
-            onClick={() => openEditModal(collection)}
+            onClick={() => setOpenId(collection.id)}
           >
             <div className="collection-cover">
               {collection.coverUrl ? (
@@ -178,6 +182,13 @@ const Collections: React.FC = () => {
               <div className="collection-meta">
                 <FontAwesomeIcon icon={faGamepad} />
                 <span>{collection.gameCount} games</span>
+                <button
+                  className="btn-secondary btn-add-games"
+                  onClick={(e) => { e.stopPropagation(); setOpenId(collection.id); }}
+                >
+                  <FontAwesomeIcon icon={faPlus} />
+                  {t('addGames')}
+                </button>
               </div>
             </div>
             {/* Preview of games */}
@@ -210,6 +221,10 @@ const Collections: React.FC = () => {
           </div>
         )}
       </div>
+
+      {openCollection && (
+        <CollectionGames collection={openCollection} onChange={loadCollections} onClose={() => setOpenId(null)} />
+      )}
 
       {/* Create/Edit Modal */}
       <Modal

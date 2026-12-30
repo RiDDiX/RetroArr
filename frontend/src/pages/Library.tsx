@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import apiClient, { gamesApi, reviewsApi, mediaApi, monitorApi, getErrorMessage, isAxiosError, isConflict, MetadataRescanStatus, GameListDto, GameStatus, BulkReviewData, ProtonDbRefreshStatus, PlatformMonitorCount } from '../api/client';
 import GameCard from '../components/GameCard';
 import ContextMenu from '../components/ContextMenu';
+import CollectionPicker from '../components/CollectionPicker';
 import { EmptyState } from '../components/retro';
 import { useGridNavigation } from '../hooks/useGridNavigation';
 import { Modal, ConfirmDialog } from '../components/ui';
@@ -10,7 +11,7 @@ import PlatformIcon from '../components/PlatformIcon';
 import { t, getLanguage } from '../i18n/translations';
 import './Library.css';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faTrash, faThLarge, faBars, faGlobe, faGamepad, faSync, faSearch, faChevronDown, faChevronRight, faFolderOpen, faDatabase, faBookmark } from '@fortawesome/free-solid-svg-icons';
+import { faTrash, faThLarge, faBars, faGlobe, faGamepad, faSync, faSearch, faChevronDown, faChevronRight, faFolderOpen, faDatabase, faBookmark, faPlus } from '@fortawesome/free-solid-svg-icons';
 
 interface Game {
   id: number;
@@ -158,6 +159,8 @@ const Library: React.FC = () => {
     visible: false,
     game: null
   });
+
+  const [collectionGame, setCollectionGame] = useState<Game | null>(null);
 
   const language = getLanguage();
 
@@ -1249,6 +1252,11 @@ const Library: React.FC = () => {
         visible={contextMenu.visible}
         options={[
           {
+            label: t('addToCollection'),
+            icon: <FontAwesomeIcon icon={faPlus} />,
+            onClick: () => setCollectionGame(contextMenu.game)
+          },
+          {
             label: t('deleteFromLibrary'),
             icon: <FontAwesomeIcon icon={faTrash} />,
             danger: true,
@@ -1257,6 +1265,10 @@ const Library: React.FC = () => {
         ]}
         onClose={() => setContextMenu({ ...contextMenu, visible: false })}
       />
+
+      {collectionGame && (
+        <CollectionPicker gameId={collectionGame.id} gameTitle={collectionGame.title} onClose={() => setCollectionGame(null)} />
+      )}
 
       <ConfirmDialog
         isOpen={showClearConfirm}

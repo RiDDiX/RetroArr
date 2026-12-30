@@ -13,6 +13,7 @@ import ScoreCircle from '../components/ScoreCircle';
 import RegionFlag from '../components/RegionFlag';
 import ProtonDbBadge from '../components/ProtonDbBadge';
 import MonitorPanel from '../components/MonitorPanel';
+import CollectionPicker from '../components/CollectionPicker';
 import { gogDownloadRows, type GogDownload } from '../utils/gogDownloads';
 import './GameDetails.css';
 
@@ -181,6 +182,7 @@ const GameDetails: React.FC = () => {
     // Set when the core cannot start the game without one of these files
     missingBios?: { files: string[]; directory: string } | null;
   } | null>(null);
+  const [showCollections, setShowCollections] = useState(false);
   const [showMissingBios, setShowMissingBios] = useState(false);
   
   // Reviews, Notes, Tags state
@@ -1154,6 +1156,15 @@ const GameDetails: React.FC = () => {
             >
               <FontAwesomeIcon icon={faBookmark} />
               <span>{game.monitored ? (t('platformMonitoredAll') || 'Monitored') : (t('monitorToggleLabel') || 'Monitor')}</span>
+            </button>
+
+            <button
+              className="action-btn"
+              onClick={() => setShowCollections(true)}
+              title={t('addToCollection')}
+            >
+              <FontAwesomeIcon icon={faPlus} />
+              <span>{t('addToCollection')}</span>
             </button>
 
             {/* Monitor / Auto-Search */}
@@ -2725,6 +2736,10 @@ const GameDetails: React.FC = () => {
       >
         <p style={{ color: 'var(--ctp-text)', lineHeight: '1.6', margin: 0 }}>{t('installWarningBody')}</p>
       </Modal>
+
+      {showCollections && (
+        <CollectionPicker gameId={game.id} gameTitle={game.title} onClose={() => setShowCollections(false)} />
+      )}
 
       <Modal
         isOpen={showMissingBios}

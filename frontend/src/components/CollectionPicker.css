@@ -1,0 +1,125 @@
+.collection-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.collection-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 6px;
+  color: var(--ctp-text);
+}
+
+.collection-row:hover {
+  background: var(--ctp-surface0);
+}
+
+label.collection-row {
+  cursor: pointer;
+}
+
+.collection-row img,
+.collection-row-cover {
+  flex: none;
+  width: 30px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.collection-row-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ctp-surface0);
+  color: var(--ctp-overlay0);
+}
+
+.collection-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ctp-text);
+  text-decoration: none;
+}
+
+a.collection-row-title:hover {
+  text-decoration: underline;
+}
+
+.collection-row-meta,
+.collection-note {
+  color: var(--ctp-subtext0);
+  font-size: 0.85rem;
+}
+
+.collection-row .btn-secondary {
+  flex: none;
+  padding: 6px 12px;
+}
+
+.collection-found {
+  max-height: 40vh;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.collection-heading {
+  margin: 20px 0 8px;
+  color: var(--ctp-subtext0);
+}
+
+.collection-error {
+  margin: 0 0 12px;
+  color: var(--ctp-red);
+}
+
+/* .modal form in Settings.css sets a padding and a column */
+.modal form.collection-new {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 0;
+}
+
+.collection-new input {
+  flex: 1 1 180px;
+}
+
+.collection-new .btn-primary {
+  flex-grow: 1;
+}
+
+.collection-search {
+  width: 100%;
+}
+
+.collection-new input,
+.collection-search {
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--ctp-surface0);
+  border: 1px solid var(--ctp-surface1);
+  border-radius: 8px;
+  color: var(--ctp-text);
+}
+
+/* Narrow screens: platform and year go below the title */
+@media (max-width: 600px) {
+  .collection-row {
+    flex-wrap: wrap;
+  }
+
+  .collection-row-title {
+    flex-basis: 50%;
+  }
+
+  div.collection-row .collection-row-meta {
+    order: 1;
+    width: 100%;
+  }
+}

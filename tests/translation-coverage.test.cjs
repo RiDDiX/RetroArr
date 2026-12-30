@@ -46,6 +46,8 @@ const screens = [
   ['frontend', 'src', 'pages', 'Discover.tsx'],
   ['frontend', 'src', 'pages', 'Status.tsx'],
   ['frontend', 'src', 'components', 'MonitorPanel.tsx'],
+  ['frontend', 'src', 'components', 'CollectionPicker.tsx'],
+  ['frontend', 'src', 'components', 'CollectionGames.tsx'],
 ];
 
 // Every key these screens pass to t() has a text in every language. A key missing in a language shows English,

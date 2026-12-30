@@ -42,7 +42,10 @@ namespace RetroArr.Api.V3.Collections
                     c.Description,
                     c.Icon,
                     c.Color,
-                    c.CoverUrl,
+                    // The one set by hand, else that of the first game that has one
+                    CoverUrl = string.IsNullOrEmpty(c.CoverUrl)
+                        ? c.CollectionGames.Where(cg => cg.Game!.Images.CoverUrl != null).OrderBy(cg => cg.SortOrder).Select(cg => cg.Game!.Images.CoverUrl).FirstOrDefault()
+                        : c.CoverUrl,
                     c.SortOrder,
                     c.IsSmartCollection,
                     c.SmartRules,
@@ -80,7 +83,10 @@ namespace RetroArr.Api.V3.Collections
                     c.Description,
                     c.Icon,
                     c.Color,
-                    c.CoverUrl,
+                    // The one set by hand, else that of the first game that has one
+                    CoverUrl = string.IsNullOrEmpty(c.CoverUrl)
+                        ? c.CollectionGames.Where(cg => cg.Game!.Images.CoverUrl != null).OrderBy(cg => cg.SortOrder).Select(cg => cg.Game!.Images.CoverUrl).FirstOrDefault()
+                        : c.CoverUrl,
                     c.SortOrder,
                     c.IsSmartCollection,
                     c.SmartRules,
@@ -198,12 +204,6 @@ namespace RetroArr.Api.V3.Collections
             };
 
             _context.CollectionGames.Add(collectionGame);
-            
-            // Update collection cover if not set
-            if (string.IsNullOrEmpty(collection.CoverUrl) && game.Images?.CoverUrl != null)
-            {
-                collection.CoverUrl = game.Images.CoverUrl;
-            }
             
             collection.UpdatedAt = DateTime.UtcNow;
             await _context.SaveChangesAsync();
