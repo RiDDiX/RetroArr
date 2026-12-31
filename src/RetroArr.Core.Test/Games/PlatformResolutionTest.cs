@@ -167,6 +167,7 @@ namespace RetroArr.Core.Test.Games
         [TestCase(".xci", "nintendo_switch")]
         [TestCase(".nsz", "nintendo_switch")]
         [TestCase(".xcz", "nintendo_switch")]
+        [TestCase(".nup", "switch2")]
         [TestCase(".dmg", "macos")]
         [TestCase(".z64", "nintendo_64")]
         [TestCase(".n64", "nintendo_64")]

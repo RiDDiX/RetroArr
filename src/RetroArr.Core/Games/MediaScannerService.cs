@@ -87,7 +87,7 @@ namespace RetroArr.Core.Games
             "rpgarchive", "gamesmega", "gamesfull", "bitsearch", "nxdump", "nx", "switch", "game",
             "opoisso893", "cyb1k", "dlpsgame", "pppwn", "pppwngo", "goldhen", "ps4", "ps5", "playstation", "sony",
             "definitive", "edition", "collection", "remastered", "remake",
-            "nsp", "xci", "nsz", "xcz", "vpk", "pkg", "iso", "bin", "nla", "zip", "rar", "7z"
+            "nsp", "xci", "nsz", "xcz", "nup", "vpk", "pkg", "iso", "bin", "nla", "zip", "rar", "7z"
         };
         public event Action<int>? OnScanFinished;
         public event Action? OnBatchFinished;
@@ -100,7 +100,7 @@ namespace RetroArr.Core.Games
             // ========== Sony PlayStation ==========
             ["nintendo_switch"] = new() { Extensions = new[] { ".nsp", ".xci", ".nsz", ".xcz", ".nso", ".nro", ".nca", ".kip", ".zip", ".7z" } },
             ["switch"] = new() { Extensions = new[] { ".nsp", ".xci", ".nsz", ".xcz", ".nso", ".nro", ".nca", ".kip", ".zip", ".7z" } },
-            ["switch2"] = new() { Extensions = new[] { ".nsp", ".xci", ".nsz", ".xcz", ".nso", ".nro", ".nca", ".kip", ".zip", ".7z" } },
+            ["switch2"] = new() { Extensions = new[] { ".nsp", ".xci", ".nsz", ".xcz", ".nup", ".nso", ".nro", ".nca", ".kip", ".zip", ".7z" } },
             ["ps4"] = new() { Extensions = new[] { ".ps4", ".pkg", ".m3u", ".lnk", ".zip", ".7z" }, IsFolderMode = true },
             ["ps5"] = new() { Extensions = new[] { ".pkg", ".zip", ".7z" } },
             ["ps3"] = new() { Extensions = new[] { ".iso", ".pkg", ".bin", ".psn", ".squashfs", ".m3u", ".ps3", ".ps3dir", ".lnk", ".7z", ".zip", ".rar" }, IsFolderMode = true },
@@ -437,7 +437,7 @@ namespace RetroArr.Core.Games
         private static readonly HashSet<string> _noClusterExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
             ".iso", ".bin", ".cue", ".pkg",
-            ".nsp", ".xci", ".nsz", ".xcz",
+            ".nsp", ".xci", ".nsz", ".xcz", ".nup",
             ".z64", ".n64", ".v64",
             ".sfc", ".smc", ".nes",
             ".gb", ".gbc", ".gba",

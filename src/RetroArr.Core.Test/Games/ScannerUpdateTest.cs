@@ -1218,6 +1218,23 @@ namespace RetroArr.Core.Test.Games
                 Is.EquivalentTo(new[] { "Final Fantasy VII.m3u", "CD1/Final Fantasy VII.chd", "CD2/Final Fantasy VII.chd" }));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Switch2Package_InItsFolder_IsOneGame(bool known)
+        {
+            var folder = Folder("switch2", "Mario Kart World");
+            var nup = Put(folder, "Mario Kart World.nup");
+            if (known) await Seed(new Game { Id = 1, Title = "Mario Kart World", PlatformId = 47, Path = folder, Status = GameStatus.Downloaded });
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            var game = Rows().Single();
+            Assert.That((game.Title, game.PlatformId), Is.EqualTo(("Mario Kart World", 47)));
+            Assert.That(game.Path, Is.EqualTo(nup).Or.EqualTo(folder));
+            Assert.That(GameFiles(game.Id), Is.EqualTo(new[] { "Mario Kart World.nup" }));
+        }
+
         // ---- Updates and DLC ----
 
         // Linked from the game's folder and from the platform's Updates folder, they outlast the resync of the

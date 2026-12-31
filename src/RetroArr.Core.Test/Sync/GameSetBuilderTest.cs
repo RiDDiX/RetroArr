@@ -652,6 +652,20 @@ namespace RetroArr.Core.Test.Sync
             else Assert.That(set.Files.Select(f => f.FullPath), Is.EqualTo(new[] { Path.Combine(_library, "switch/Game", game) }));
         }
 
+        [Test]
+        public void A_Switch_2_package_in_a_folder_is_the_game()
+        {
+            Put("switch2/Mario Kart World/Mario Kart World.nup");
+            const string file = "switch2/Mario Kart World/Mario Kart World.nup";
+
+            foreach (var exe in new[] { null, file })
+            {
+                var set = Build("switch2/Mario Kart World", 47, exe);
+                Assert.That(set.State, Is.EqualTo(SyncState.Ready), string.Join("; ", set.Problems));
+                Assert.That(Paths(set), Is.EqualTo(new[] { "Mario Kart World.nup" }));
+            }
+        }
+
         [TestCase("xbox360/Game", Xbox360, "default.xex|data/a.zip")]
         [TestCase("ps3/Game", Ps3, "PS3_GAME/USRDIR/EBOOT.BIN|PS3_GAME/USRDIR/data.pkg")]
         [TestCase("psvita/Game", PsVita, "eboot.bin|data.zip")]

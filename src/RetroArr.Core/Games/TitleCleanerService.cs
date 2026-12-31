@@ -24,7 +24,7 @@ namespace RetroArr.Core.Games
             "rpgarchive", "gamesmega", "nxdump", "nx", "switch", "game",
             "opoisso893", "cyb1k", "pppwn", "pppwngo", "goldhen", "ps3", "ps4", "ps5", "psp", "psvita", "vita", "playstation", "sony",
             "definitive", "remastered", "remake",
-            "nsp", "xci", "nsz", "xcz", "vpk", "pkg", "iso", "nla", "zip", "rar", "7z"
+            "nsp", "xci", "nsz", "xcz", "nup", "vpk", "pkg", "iso", "nla", "zip", "rar", "7z"
         };
 
         private static readonly HashSet<string> _regionCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
@@ -325,6 +325,7 @@ namespace RetroArr.Core.Games
             ext = ext.ToLower();
 
             if (ext == ".nsp" || ext == ".xci" || ext == ".nsz" || ext == ".xcz") return "nintendo_switch";
+            if (ext == ".nup") return "switch2";
             if (ext == ".dmg" || ext == ".app") return "macos";
             
             // Retro Mappings
@@ -724,7 +725,7 @@ namespace RetroArr.Core.Games
         // the extras beside them. Anything else after a dot is part of the name: "Update v1.2.0" is a folder.
         private static readonly HashSet<string> _supplementaryFileExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
-            ".nsp", ".nsz", ".xci", ".xcz", ".cia", ".3ds", ".nds", ".gba", ".gbc", ".gb", ".nes", ".sfc", ".smc", ".n64", ".z64", ".v64",
+            ".nsp", ".nsz", ".xci", ".xcz", ".nup", ".cia", ".3ds", ".nds", ".gba", ".gbc", ".gb", ".nes", ".sfc", ".smc", ".n64", ".z64", ".v64",
             ".3dsx", ".z3dsx", ".zcci", ".zcxi", ".zcia", ".bcci", ".bcxi", ".bcia",
             ".gcm", ".wbfs", ".wad", ".wua", ".wup", ".pkg", ".rap", ".vpk", ".iso", ".bin", ".cue", ".chd", ".pbp", ".cso", ".xex", ".god",
             ".exe", ".msi", ".dmg", ".app", ".appimage", ".sh", ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".zst", ".tgz",

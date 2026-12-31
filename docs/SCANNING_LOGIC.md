@@ -70,6 +70,7 @@ The system analyzes both the extension and name content (serial) to assign a pre
 
 ### Modern Consoles
 *   **Nintendo Switch:** `.nsp`, `.xci`, `.nsz`, `.xcz` -> `nintendo_switch`
+*   **Nintendo Switch 2:** `.nup` -> `switch2`
 *   **PlayStation 4/5:** `.pkg` -> `ps4` / `ps5`
     *   **Note:** `.bin` support for PS4 was removed to avoid false positives with exploit payloads.
     *   **Serials:** Detects `CUSA`, `PPSA`, `PLJS`, `ELJS`, etc.

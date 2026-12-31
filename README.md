@@ -70,7 +70,7 @@ If you only plan to proxy through SWAG with a real cert, drop the `2728` line fr
 - PlayStation serial extraction (SCES/SCUS/SLUS/SLES/CUSA/PPSA/…) so the title gets cleaned and metadata finds the right entry
 - Nintendo Switch Title ID parsing (base vs patch vs DLC via bit flags)
 - Region, language and revision tags parsed from filenames
-- Multi-file games: `.cue` + `.bin`, `.m3u` for multi-disc, `.gdi` tracks, folder-based PS3/Wii U, `.chd`, `.nsz`/`.xcz`. `.zip` and `.7z` archives count as games on every console, handheld, and arcade platform
+- Multi-file games: `.cue` + `.bin`, `.m3u` for multi-disc, `.gdi` tracks, folder-based PS3/Wii U, `.chd`, `.nsz`/`.xcz`, `.nup`. `.zip` and `.7z` archives count as games on every console, handheld, and arcade platform
 - Rescan heals wrong platforms by re-reading the path, deduplicates after folder moves
 
 **Downloads & indexers**

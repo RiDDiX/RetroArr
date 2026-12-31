@@ -666,9 +666,10 @@ namespace RetroArr.Core.Test.Download
             Assert.That(Names(release), Is.EqualTo(new[] { "Golden Sun.gba", "gs.zip" }));
         }
 
-        // Compressed Switch dumps are game files, a download of nothing else is imported
+        // Compressed Switch dumps and Switch 2 packages are game files, a download of nothing else is imported
         [TestCase("Super Mario Odyssey.nsz")]
         [TestCase("Super Mario Odyssey.xcz")]
+        [TestCase("Super Mario Odyssey.nup")]
         public async Task GenericImport_TakesCompressedSwitchDumps(string file)
         {
             var config = new ConfigurationService(_root);

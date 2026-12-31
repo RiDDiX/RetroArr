@@ -31,6 +31,7 @@ For general scanning logic (blacklists, scoring, clustering), see [Scanner Logic
 | Platform | Folder | Extensions | Updates | DLC | ID-based detection |
 |----------|--------|------------|---------|-----|--------------------|
 | Nintendo Switch | `switch` | `.nsp`, `.xci`, `.nsz`, `.xcz` | Yes | Yes | TitleID (16-hex) |
+| Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, `.nup` | Yes | Yes | TitleID (16-hex) |
 | PlayStation 4 | `ps4` | `.pkg`, `.ps4` (folder) | Yes | Yes | Serial (`CUSAXXXXX`) |
 | PlayStation 5 | `ps5` | `.pkg` | Yes | Yes | Serial (`PPSAXXXXX`) |
 | PlayStation 3 | `ps3` | `.iso`, `.pkg`, `.bin`, `.psn`, `.squashfs`, `.m3u`, `.ps3` | Yes | Yes | Serial (`BLES`/`BLUS`/`NPUB`/etc.) |
