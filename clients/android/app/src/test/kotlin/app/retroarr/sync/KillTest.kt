@@ -1,5 +1,6 @@
 package app.retroarr.sync
 
+import app.retroarr.sync.files.Volumes
 import app.retroarr.sync.store.QueueStatus.INSTALLED
 import app.retroarr.sync.store.QueueStatus.PRESENT
 import app.retroarr.sync.store.RunState
@@ -13,7 +14,8 @@ import java.io.File
 
 /**
  * Ends the process at every point of a publication: before and after each change of the card, in the middle of each
- * file and at each step of the journal. The next start has to find its way from there.
+ * file and at each step of the journal. The next start has to find its way from there. All of it once where downloads
+ * are moved into place and once where they are copied.
  */
 @RunWith(RobolectricTestRunner::class)
 class KillTest {
@@ -22,6 +24,7 @@ class KillTest {
     /** Lets [survive] events pass and kills at the next one. */
     private class Killer(private val device: TestDevice, private val survive: Int) {
         private var events = 0
+        private val earlier = device.card.changes.size
 
         fun arm() {
             device.card.before = { check(); event() }
@@ -41,8 +44,10 @@ class KillTest {
         fun eventWhileWriting() = try {
             event()
         } catch (e: Killed) {
-            val name = device.card.changes.last().removePrefix("write ")
-            device.roms.walk().single { it.name == name }.let { it.writeBytes(it.readBytes().copyOf(it.length().toInt() / 2)) }
+            // Elsewhere nothing on the card is being written: the app loads into its own folder, or a move comes next.
+            val last = device.card.changes.drop(earlier).lastOrNull()?.takeIf { it.startsWith("write ") } ?: throw e
+            val files = File(device.roms, "psx/Racer").listFiles().orEmpty().toList() + device.staged()
+            files.single { "write ${it.name}" == last }.let { it.writeBytes(it.readBytes().copyOf(it.length().toInt() / 2)) }
             throw e
         }
 
@@ -57,17 +62,23 @@ class KillTest {
         }
     }
 
+    /** The number of points for each of the two ways. */
     private fun everywhere(
         update: String?, canRename: Boolean, killInRecovery: Boolean = false, journal: Boolean = false,
-    ): Int {
+    ): List<Int> = listOf(Volumes.STORAGE_PROVIDER, TestStorage.AUTHORITY).map { authority ->
         var point = 0
         while (true) {
-            val killed = TestDevice().open().use { device ->
-                Case(device, update, canRename).run(point, killInRecovery, journal)
+            val killed = TestDevice(authority).open().use { device ->
+                val case = Case(device, update, canRename)
+                case.run(point, killInRecovery, journal).also {
+                    val isMoved = device.card.changes.any { it.startsWith("move ") }
+                    assertEquals("$point", canRename && authority == Volumes.STORAGE_PROVIDER, isMoved)
+                }
             }
-            if (!killed) return point
+            if (!killed) break
             point++
         }
+        point
     }
 
     /** Goes from the first version to [update], or installs the first one. */
@@ -107,7 +118,8 @@ class KillTest {
             val installed = device.graph.localFiles.installed().find { it.setId == game.setId }
             assertEquals("$point", files == new, installed?.version == game.json().getString("version"))
 
-            if (killed) assertTrue(device.run()["Racer"]!!.status in setOf(INSTALLED, PRESENT))
+            val status = if (killed) device.run()["Racer"]!!.status else device.graph.queue.entries().single().status
+            assertTrue("$point $status", status in setOf(INSTALLED, PRESENT))
             assertEquals("$point", new, device.files())
             assertEquals(1, device.graph.localFiles.installed().size)
             assertEquals(0, device.graph.journal.open().size)
@@ -121,7 +133,7 @@ class KillTest {
             val killer = Killer(device, point)
             killer.arm()
             return try {
-                device.run { if (it.work == Work.COPYING && it.done > 0) killer.eventWhileWriting() }
+                device.run { if (it.work in setOf(Work.LOADING, Work.COPYING) && it.done > 0) killer.eventWhileWriting() }
                 false
             } catch (e: Killed) {
                 true
@@ -201,7 +213,8 @@ class KillTest {
         }
     }
 
-    private fun assertBetween(low: Int, high: Int, points: Int) = assertTrue("$points", points in low..high)
+    private fun assertBetween(low: Int, high: Int, points: List<Int>) =
+        assertTrue("$points", points.all { it in low..high })
 
     private companion object {
         const val SAME_CUE = "same cue"

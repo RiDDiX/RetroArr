@@ -4,6 +4,8 @@ import app.retroarr.sync.Problem
 import app.retroarr.sync.StopSignal
 import app.retroarr.sync.SyncException
 import app.retroarr.sync.files.Doc
+import app.retroarr.sync.files.Download
+import app.retroarr.sync.files.Staging
 import app.retroarr.sync.files.Target
 import app.retroarr.sync.files.Targets
 import app.retroarr.sync.files.Volumes
@@ -61,6 +63,11 @@ class SetPlan(
     }
     val isPresent = files.isNotEmpty() && files.all { it.local == Local.PRESENT }
 
+    /** SHA-256 of the files the game needs no download for any more. */
+    val present = files.partition { it.local == Local.PRESENT }.let { (there, others) ->
+        there.mapNotNullTo(HashSet()) { it.file.sha256 } - others.mapNotNull { it.file.sha256 }.toSet()
+    }
+
     /**
      * Stands for exactly this replacement: these files with this content by that version. The user's consent is kept
      * under it, so it doesn't count for a later version or for other changes on the device.
@@ -116,16 +123,28 @@ class Planner(
         ),
     )?.first
 
-    /** The first folder when Android doesn't tell how much is free. */
+    /**
+     * The folder with the most loaded of [set], as from the other one it would have to be copied. Else the one with
+     * more room, or the first when Android doesn't tell how much is free.
+     */
     private fun roomiest(set: GameSet, targets: List<Target>): Target {
+        val begun = targets.associateWith { loaded(set, it) }
         val places = targets.map { target ->
-            val volume = volumes.of(target.tree.uri) ?: return targets.first()
-            if (volume.id !in room) room[volume.id] = volume.free ?: return targets.first()
+            val volume = volumes.of(target.tree.uri) ?: return targets.maxBy(begun::getValue)
+            if (volume.id !in room) room[volume.id] = volume.free ?: return targets.maxBy(begun::getValue)
             target to volume.id
         }
-        val (target, id) = places.maxBy { room.getValue(it.second) }
-        room[id] = room.getValue(id) - set.size
+        val (target, id) = places.maxWith(compareBy({ begun.getValue(it.first) }, { room.getValue(it.second) }))
+        room[id] = room.getValue(id) - (set.size - begun.getValue(target))
         return target
+    }
+
+    /** Bytes of [set] in the hidden folder beside the games. */
+    private fun loaded(set: GameSet, target: Target): Long {
+        val folder = target.tree.find(Staging.FOLDER)?.takeIf { it.isFolder } ?: return 0
+        val wanted = set.files.mapNotNullTo(HashSet()) { it.sha256 }
+        return target.tree.files(folder).map { Download.OfDoc(target.tree, folder, it) }
+            .filter { it.sha256 in wanted }.sumOf { maxOf(0, it.size) }
     }
 
     /**

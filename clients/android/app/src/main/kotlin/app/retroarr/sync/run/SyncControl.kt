@@ -127,6 +127,7 @@ class SyncControl(private val context: Context, private val graph: Graph) {
         try {
             if (graph.journal.open().isEmpty()) return@execute
             graph.publisher(graph.targets(), StopSignal()).recover()
+            graph.staging.removeEmptyFolders()
             main.post(done)
         } catch (e: SQLiteException) {
             // The storage of the app is full, for example. The next start tries again.

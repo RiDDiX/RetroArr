@@ -3,6 +3,7 @@ package app.retroarr.sync
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import app.retroarr.sync.files.Staging
 import app.retroarr.sync.store.QueueEntry
 import app.retroarr.sync.store.QueueStatus
 import app.retroarr.sync.store.RunState
@@ -30,7 +31,10 @@ class TestStop : StopSignal() {
     }
 }
 
-/** A handheld with a memory card and Wi-Fi, paired with [server]. The base folder is "ROMs" on the card. */
+/**
+ * A handheld with a memory card and Wi-Fi, paired with [server]. The base folder is "ROMs" on the card. Only behind the
+ * authority of Android's own storages downloads are moved into place, everywhere else they are copied.
+ */
 class TestDevice(private val authority: String = TestStorage.AUTHORITY) : ExternalResource(), Closeable {
     private val temp = TemporaryFolder()
     private val app by lazy { RuntimeEnvironment.getApplication() as SyncApp }
@@ -117,8 +121,8 @@ class TestDevice(private val authority: String = TestStorage.AUTHORITY) : Extern
 
     val runState: RunState get() = graph.settings.runState
 
-    /** All files below [roms] with their content. */
-    fun files(): Map<String, String> = roms.walkTopDown().filter { it.isFile }
+    /** All files below [roms] with their content, but not the downloads. */
+    fun files(): Map<String, String> = roms.walkTopDown().filter { it.isFile && it.parentFile!!.name != Staging.FOLDER }
         .associate { it.relativeTo(roms).path to sha256(it.readBytes()) }
 
     fun put(path: String, bytes: ByteArray) = File(roms, path).also {
@@ -126,7 +130,9 @@ class TestDevice(private val authority: String = TestStorage.AUTHORITY) : Extern
         it.writeBytes(bytes)
     }
 
-    fun staged(): List<File> = graph.volumes.all().flatMap { it.staging.listFiles().orEmpty().toList() }
+    /** The downloads, whether in the app's folder or on the card. */
+    fun staged(): List<File> = graph.volumes.all().flatMap { it.staging.listFiles().orEmpty().toList() } +
+        File(roms, Staging.FOLDER).listFiles().orEmpty()
 }
 
 val Map<String, QueueEntry>.statuses: Map<String, QueueStatus> get() = mapValues { it.value.status }

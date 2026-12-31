@@ -205,7 +205,7 @@ class RunTest {
         device.card.after = {}
         device.restart()
         val database = device.graph.database
-        database.change("CREATE TRIGGER full BEFORE UPDATE ON publication_file BEGIN SELECT RAISE(ABORT, 'full'); END")
+        database.change("CREATE TRIGGER full BEFORE DELETE ON publication BEGIN SELECT RAISE(ABORT, 'full'); END")
         val deleted = java.util.concurrent.CountDownLatch(1)
         device.card.after = { deleted.countDown() }
         var uncaught: Throwable? = null

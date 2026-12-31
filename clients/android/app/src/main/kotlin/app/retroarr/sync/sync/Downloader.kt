@@ -4,15 +4,14 @@ import app.retroarr.sync.Problem
 import app.retroarr.sync.StopSignal
 import app.retroarr.sync.SyncException
 import app.retroarr.sync.files.BUFFER_SIZE
+import app.retroarr.sync.files.Download
 import app.retroarr.sync.files.Staging
-import app.retroarr.sync.files.Volume
+import app.retroarr.sync.files.Tree
 import app.retroarr.sync.files.hex
 import app.retroarr.sync.net.GameSet
 import app.retroarr.sync.net.RemoteFile
 import app.retroarr.sync.net.SyncApi
 import app.retroarr.sync.storageLimit
-import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -24,34 +23,33 @@ class Downloader(
     /** Throws when the present network may not be used. */
     private val checkNetwork: () -> Unit,
     private val retries: Retries,
+    /** SHA-256 of what is there already. Looking for any other file would ask each storage in vain. */
+    private val staged: MutableSet<String>,
     /** Change of the bytes that are there; negative when a part has to be thrown away. */
     private val onBytes: (Long) -> Unit = {},
 ) {
     /** Returns the file once size and SHA-256 are right. */
-    fun fetch(set: GameSet, file: RemoteFile, volume: Volume): File {
+    fun fetch(set: GameSet, file: RemoteFile, tree: Tree): Download {
         val sha256 = file.sha256!!
-        staging.checked(sha256)?.let { return it }
-        val part = staging.part(volume, sha256)
+        val isStaged = !staged.add(sha256)
+        if (isStaged) staging.checked(sha256)?.let { return it }
         repeat(CHECKSUM_ATTEMPTS) {
+            val part = (if (isStaged) staging.part(sha256) else null) ?: staging.newPart(tree, sha256)
             if (load(set, file, part) == sha256) return staging.complete(part)
-            onBytes(-part.length())
+            onBytes(-file.size)
             part.delete()
         }
         throw SyncException(Problem.CHECKSUM, file.path)
     }
 
     /** Completes [part] and returns its SHA-256. */
-    private fun load(set: GameSet, file: RemoteFile, part: File): String {
+    private fun load(set: GameSet, file: RemoteFile, part: Download): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(BUFFER_SIZE)
-        if (part.length() > file.size) {
-            onBytes(-part.length())
-            part.delete()
-        }
-        var size = if (part.length() > 0) resume(digest, part, buffer) else 0
+        var size = if (part.size > 0) resume(digest, part, buffer) else 0
         var restarts = 0
 
-        store { FileOutputStream(part, true) }.use { output ->
+        store { part.append() }.use { output ->
             fun startOver() {
                 store { output.channel.truncate(0) }
                 digest.reset()
@@ -59,6 +57,7 @@ class Downloader(
                 size = 0
                 restarts++
             }
+            if (size > file.size) startOver()
             while (size < file.size) {
                 stop.check()
                 // Each start from zero brings new bytes, so the retries alone would never come to an end.
@@ -89,16 +88,16 @@ class Downloader(
     }
 
     /** A part that can't be read any more would fail each time, so the next attempt starts from zero. */
-    private fun resume(digest: MessageDigest, part: File, buffer: ByteArray): Long = try {
-        readInto(digest, part, buffer)
-    } catch (e: IOException) {
-        part.delete()
-        throw SyncException(Problem.STORAGE_REFUSED, cause = e)
+    private fun resume(digest: MessageDigest, part: Download, buffer: ByteArray): Long = try {
+        store { readInto(digest, part, buffer) }
+    } catch (e: SyncException) {
+        if (e.problem == Problem.STORAGE_REFUSED) part.delete()
+        throw e
     }
 
-    private fun readInto(digest: MessageDigest, part: File, buffer: ByteArray): Long {
+    private fun readInto(digest: MessageDigest, part: Download, buffer: ByteArray): Long {
         var size = 0L
-        part.inputStream().use {
+        part.open().use {
             while (true) {
                 stop.check()
                 val count = it.read(buffer)
@@ -112,6 +111,8 @@ class Downloader(
 
     private fun <T> store(action: () -> T): T = try {
         action()
+    } catch (e: SyncException) {
+        throw e
     } catch (e: IOException) {
         throw SyncException(e.storageLimit() ?: Problem.STORAGE_REFUSED, cause = e)
     }

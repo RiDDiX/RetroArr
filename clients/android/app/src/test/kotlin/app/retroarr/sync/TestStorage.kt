@@ -18,7 +18,7 @@ import java.io.FileNotFoundException
 
 /**
  * A memory card made of a folder on the test machine, behind a real DocumentsProvider. Names behave as on FAT:
- * case doesn't matter, and an existing name gets a number like the one of Android's own storage provider does.
+ * case doesn't matter. An existing name gets a number or refuses a move, as Android 13's own storage provider does it.
  */
 class TestStorage : DocumentsProvider() {
     lateinit var folder: File
@@ -26,20 +26,30 @@ class TestStorage : DocumentsProvider() {
     /** Other storages behind the same provider, by their id. */
     val others = mutableMapOf<String, File>()
     var canRename = true
+    var canMove = true
     var gone = false
     var denied = false
     var full = false
     var streamsOnly = false
     var hasTimes = true
 
-    /** How often the app has asked for a document or a folder. */
+    /** How often the app has asked for a document or a folder, also when there is none. */
     var queries = 0
+
+    /** How many documents the listings of folders had, all together. */
+    var listed = 0
+
+    /** How often the app has opened a file to read it. */
+    var reads = 0
 
     /** Takes every byte and stores none. */
     var forgetful = false
+
+    /** The name of a file that can't be opened any more. */
+    var broken: String? = null
     var changeName: (String) -> String = { it }
 
-    /** Every call that changes the card, as "create name", "write name", "rename old > new" or "delete name". */
+    /** Every call that changes the card, as "create name", "write name", "rename old > new", "move name" or "delete name". */
     val changes = mutableListOf<String>()
     var before: (String) -> Unit = {}
     var after: (String) -> Unit = {}
@@ -58,16 +68,26 @@ class TestStorage : DocumentsProvider() {
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
         queries++
         val children = fileOf(parentDocumentId).listFiles() ?: throw FileNotFoundException(parentDocumentId)
+        listed += children.size
         return cursor(projection).also { cursor -> children.forEach { add(cursor, it) } }
     }
 
-    override fun isChildDocument(parentDocumentId: String, documentId: String) =
-        documentId.startsWith("$parentDocumentId/") || parentDocumentId.endsWith(":") && documentId.startsWith(parentDocumentId)
+    override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean {
+        val isThere = try {
+            fileOf(documentId).exists()
+        } catch (e: FileNotFoundException) {
+            false
+        }
+        if (!isThere) queries++
+        require(isThere) { "Missing file for $documentId" }
+        return documentId.startsWith("$parentDocumentId/") || parentDocumentId.endsWith(":") && documentId.startsWith(parentDocumentId)
+    }
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String =
         change("create $displayName") {
-            val file = free(fileOf(parentDocumentId), changeName(displayName))
-            val created = if (mimeType == Document.MIME_TYPE_DIR) file.mkdir() else file.createNewFile()
+            val isFolder = mimeType == Document.MIME_TYPE_DIR
+            val file = free(fileOf(parentDocumentId), changeName(displayName), isFolder)
+            val created = if (isFolder) file.mkdir() else file.createNewFile()
             check(created) { "Failed to create $file" }
             idOf(file)
         }
@@ -82,6 +102,18 @@ class TestStorage : DocumentsProvider() {
         }
     }
 
+    override fun moveDocument(sourceDocumentId: String, sourceParentDocumentId: String, targetParentDocumentId: String): String {
+        val file = fileOf(sourceDocumentId)
+        val folder = fileOf(targetParentDocumentId)
+        if (!canMove) throw UnsupportedOperationException("Move not supported")
+        return change("move ${file.name}") {
+            val target = File(folder, file.name)
+            check(!isTaken(folder, file.name)) { "Already exists $target" }
+            check(file.renameTo(target)) { "Failed to move to $target" }
+            idOf(target)
+        }
+    }
+
     override fun deleteDocument(documentId: String) {
         val file = fileOf(documentId)
         change("delete ${file.name}") {
@@ -92,7 +124,11 @@ class TestStorage : DocumentsProvider() {
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
         val file = fileOf(documentId)
         if (!file.exists()) throw FileNotFoundException(documentId)
-        if (mode == "r") return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        if (mode == "r") {
+            if (file.name == broken) throw FileNotFoundException("open failed: EIO (I/O error)")
+            reads++
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         return change("write ${file.name}") {
             when {
                 full -> ParcelFileDescriptor.open(File("/dev/full"), ParcelFileDescriptor.MODE_READ_WRITE)
@@ -135,9 +171,10 @@ class TestStorage : DocumentsProvider() {
                     Document.COLUMN_MIME_TYPE -> if (file.isDirectory) Document.MIME_TYPE_DIR else "application/octet-stream"
                     Document.COLUMN_SIZE -> file.length()
                     Document.COLUMN_LAST_MODIFIED -> file.lastModified().takeIf { hasTimes }
-                    Document.COLUMN_FLAGS -> Document.FLAG_SUPPORTS_WRITE or Document.FLAG_SUPPORTS_DELETE or
+                    Document.COLUMN_FLAGS -> Document.FLAG_SUPPORTS_DELETE or
                         (if (canRename) Document.FLAG_SUPPORTS_RENAME else 0) or
-                        (if (file.isDirectory) Document.FLAG_DIR_SUPPORTS_CREATE else 0)
+                        (if (canMove) Document.FLAG_SUPPORTS_MOVE else 0) or
+                        (if (file.isDirectory) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE)
                     else -> null
                 },
             )
@@ -157,13 +194,14 @@ class TestStorage : DocumentsProvider() {
         return "$root:" + file.relativeTo(top).path
     }
 
-    private fun free(parent: File, name: String): File {
-        val taken = parent.list().orEmpty().map { it.lowercase() }.toSet()
-        val base = name.substringBeforeLast('.', name)
+    private fun isTaken(parent: File, name: String) = parent.list().orEmpty().any { it.equals(name, ignoreCase = true) }
+
+    private fun free(parent: File, name: String, isFolder: Boolean = false): File {
+        val base = if (isFolder) name else name.substringBeforeLast('.', name)
         val extension = name.removePrefix(base)
         return File(parent, generateSequence(0) { it + 1 }
             .map { if (it == 0) name else "$base ($it)$extension" }
-            .first { it.lowercase() !in taken })
+            .first { !isTaken(parent, it) })
     }
 
     companion object {

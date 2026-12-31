@@ -55,7 +55,7 @@
     <string name="state_unassigned">No longer assigned, the files stay</string>
     <string name="row_waiting">Waiting</string>
     <string name="row_loading">Downloading %1$d %%</string>
-    <string name="row_copying">Copying to the folder %1$d %%</string>
+    <string name="row_copying">Saving to the folder %1$d %%</string>
     <string name="row_comparing">Comparing %1$d %%</string>
     <string name="row_failed">Failed: %1$s</string>
     <string name="file_foreign">A different file that is not from this app</string>
@@ -64,7 +64,7 @@
     <string name="work_preparing">Preparing</string>
     <string name="work_comparing">Comparing %1$s</string>
     <string name="work_loading">Downloading %1$s</string>
-    <string name="work_copying">Copying %1$s to its folder</string>
+    <string name="work_copying">Saving %1$s to its folder</string>
     <string name="work_waiting">Waiting for checksums from the server</string>
     <string name="work_reconnecting">Connection lost, trying again</string>
     <string name="progress_games">Game %1$d of %2$d</string>
@@ -116,7 +116,7 @@
     <string name="review_selection">Selection</string>
     <string name="review_present">Already on this device: %1$s</string>
     <string name="review_space">Space</string>
-    <string name="review_space_help">This includes the temporary copy of the largest game and a reserve of 256 MB.</string>
+    <string name="review_space_help">This includes a reserve of 256 MB and room for temporary copies where the app needs them.</string>
     <string name="space_fits">%1$s: %2$s needed, %3$s free</string>
     <string name="space_short">%1$s: %2$s needed, but only %3$s free. Games that don\'t fit are left out.</string>
     <string name="space_unknown">%1$s: %2$s needed. Android doesn\'t tell how much is free there.</string>
@@ -155,8 +155,8 @@
     <string name="sync_bios">BIOS files</string>
     <string name="sync_bios_help">Lists the BIOS files released for this device in RetroArr. They go into a folder of their own, for example the system folder of RetroArch.</string>
     <string name="temporary_files">Temporary files</string>
-    <string name="temporary_files_help">%1$s. Parts of downloads that have not finished.</string>
-    <string name="temporary_files_question">Delete the temporary files? Unfinished downloads then start from the beginning. Games in your folders are not touched.</string>
+    <string name="temporary_files_help">%1$s. Downloads that are not in their game folder yet.</string>
+    <string name="temporary_files_question">Delete the temporary files? Unfinished downloads then start from the beginning. Games in your folders are not touched. What a game that is just being put in place still needs stays until the next sync.</string>
     <string name="diagnosis">Diagnosis</string>
     <string name="diagnosis_help">A text for a bug report. It has no names of games, folders or servers, and no access data.</string>
     <string name="disconnect">Disconnect</string>

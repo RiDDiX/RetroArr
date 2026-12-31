@@ -1,12 +1,17 @@
 package app.retroarr.sync
 
 import android.content.Intent
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import app.retroarr.sync.store.QueueStatus.FAILED
 import app.retroarr.sync.store.QueueStatus.INSTALLED
 import app.retroarr.sync.store.QueueStatus.PRESENT
 import app.retroarr.sync.store.QueueStatus.SKIPPED
 import app.retroarr.sync.sync.GameState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -258,5 +263,43 @@ class StorageTest {
         card.before = { if (it == "create Racer.cue") device.put("psx/Racer/Racer.cue", ByteArray(0)) }
         assertEquals(Problem.FOREIGN_FILE, device.run()["Racer"]!!.problem)
         assertEquals(mapOf("psx/Racer/Racer.cue" to sha256(ByteArray(0))), device.files())
+    }
+
+    /** What Android 13 did with a real card. The tests of the app are worth only as much as this is true. */
+    @Test
+    fun `the card of these tests behaves like Android's own storage`() {
+        val resolver = device.context.contentResolver
+        val tree = device.graph.settings.baseTree!!
+        val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        fun create(name: String, type: String = Document.MIME_TYPE_DIR) = DocumentsContract.createDocument(resolver, root, type, name)!!
+        val from = create(".hidden")
+        val to = create("Game")
+        create(".hidden")
+        assertEquals(setOf(".hidden", ".hidden (1)", "Game"), device.roms.list()!!.toSet())
+
+        val source = device.put(".hidden/a.new", ByteArray(0))
+        val file = DocumentsContract.buildDocumentUriUsingTree(tree, "${TestStorage.ROOT}:ROMs/.hidden/a.new")
+        for ((mode, text) in listOf("wt" to "Hello", "wa" to "!", "w" to "J")) {
+            ParcelFileDescriptor.AutoCloseOutputStream(resolver.openFileDescriptor(file, mode)).use { it.write(text.toByteArray()) }
+        }
+        assertEquals("Jello!", source.readText())
+
+        val taken = device.put("Game/A.NEW", content("mine"))
+        assertThrows(IllegalStateException::class.java) { DocumentsContract.moveDocument(resolver, file, from, to) }
+        assertEquals("Jello!", source.readText())
+        assertEquals(sha256(content("mine")), sha256(taken.readBytes()))
+        assertTrue(taken.delete())
+
+        val moved = DocumentsContract.moveDocument(resolver, file, from, to)!!
+        assertEquals("${TestStorage.ROOT}:ROMs/Game/a.new", DocumentsContract.getDocumentId(moved))
+        assertThrows(IllegalArgumentException::class.java) { resolver.query(file, null, null, null) }
+
+        fun flags(document: Uri) = resolver.query(document, arrayOf(Document.COLUMN_FLAGS), null, null)!!.use {
+            it.moveToFirst()
+            it.getInt(0)
+        }
+        val common = Document.FLAG_SUPPORTS_MOVE or Document.FLAG_SUPPORTS_RENAME or Document.FLAG_SUPPORTS_DELETE
+        assertEquals(common or Document.FLAG_SUPPORTS_WRITE, flags(moved))
+        assertEquals(common or Document.FLAG_DIR_SUPPORTS_CREATE, flags(to))
     }
 }

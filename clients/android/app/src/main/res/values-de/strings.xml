@@ -53,7 +53,7 @@
     <string name="state_unassigned">Nicht mehr zugeordnet, die Dateien bleiben</string>
     <string name="row_waiting">Wartet</string>
     <string name="row_loading">Wird geladen, %1$d %%</string>
-    <string name="row_copying">Wird in den Ordner kopiert, %1$d %%</string>
+    <string name="row_copying">Wird im Ordner gespeichert, %1$d %%</string>
     <string name="row_comparing">Wird verglichen, %1$d %%</string>
     <string name="row_failed">Fehlgeschlagen: %1$s</string>
     <string name="file_foreign">Eine andere Datei, die nicht von dieser App ist</string>
@@ -62,7 +62,7 @@
     <string name="work_preparing">Wird vorbereitet</string>
     <string name="work_comparing">%1$s wird verglichen</string>
     <string name="work_loading">%1$s wird geladen</string>
-    <string name="work_copying">%1$s wird in den Ordner kopiert</string>
+    <string name="work_copying">%1$s wird im Ordner gespeichert</string>
     <string name="work_waiting">Wartet auf Prüfsummen vom Server</string>
     <string name="work_reconnecting">Verbindung verloren, neuer Versuch</string>
     <string name="progress_games">Spiel %1$d von %2$d</string>
@@ -114,7 +114,7 @@
     <string name="review_selection">Auswahl</string>
     <string name="review_present">Schon auf diesem Gerät: %1$s</string>
     <string name="review_space">Speicherplatz</string>
-    <string name="review_space_help">Darin sind die vorübergehende Kopie des größten Spiels und eine Reserve von 256 MB enthalten.</string>
+    <string name="review_space_help">Darin sind eine Reserve von 256 MB und Platz für vorübergehende Kopien enthalten, falls die App welche braucht.</string>
     <string name="space_fits">%1$s: %2$s nötig, %3$s frei</string>
     <string name="space_short">%1$s: %2$s nötig, aber nur %3$s frei. Spiele, die nicht passen, werden ausgelassen.</string>
     <string name="space_unknown">%1$s: %2$s nötig. Android sagt nicht, wie viel dort frei ist.</string>
@@ -153,8 +153,8 @@
     <string name="sync_bios">BIOS-Dateien</string>
     <string name="sync_bios_help">Zeigt die BIOS-Dateien, die in RetroArr für dieses Gerät freigegeben sind. Sie kommen in einen eigenen Ordner, zum Beispiel den system-Ordner von RetroArch.</string>
     <string name="temporary_files">Temporäre Dateien</string>
-    <string name="temporary_files_help">%1$s. Teile von Downloads, die nicht fertig sind.</string>
-    <string name="temporary_files_question">Temporäre Dateien löschen? Unfertige Downloads beginnen dann von vorn. Spiele in deinen Ordnern bleiben unberührt.</string>
+    <string name="temporary_files_help">%1$s. Downloads, die noch nicht in ihrem Spieleordner liegen.</string>
+    <string name="temporary_files_question">Temporäre Dateien löschen? Unfertige Downloads beginnen dann von vorn. Spiele in deinen Ordnern bleiben unberührt. Was ein halb eingerichtetes Spiel noch braucht, bleibt bis zum nächsten Sync.</string>
     <string name="diagnosis">Diagnose</string>
     <string name="diagnosis_help">Ein Text für eine Fehlermeldung. Er enthält keine Namen von Spielen, Ordnern oder Servern und keine Zugangsdaten.</string>
     <string name="disconnect">Trennen</string>

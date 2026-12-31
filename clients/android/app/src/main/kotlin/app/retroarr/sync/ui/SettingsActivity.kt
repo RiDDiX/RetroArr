@@ -17,8 +17,7 @@ class SettingsActivity : Page(R.string.settings) {
 
     private fun load() {
         val isIdle = graph.control.state != RunState.RUNNING
-        // An unfinished game in the folders still needs its files.
-        local({ State(graph.staging.size(), isIdle && graph.journal.open().none { it.needsDownloads }) }) { show { build(it) } }
+        local({ State(graph.staging.size(), isIdle) }) { show { build(it) } }
     }
 
     private fun build(state: State) {
@@ -60,7 +59,8 @@ class SettingsActivity : Page(R.string.settings) {
     /** A run can have begun since the page was built. */
     private fun clear() {
         if (graph.control.state == RunState.RUNNING) return load()
-        local({ if (graph.journal.open().none { it.needsDownloads }) graph.staging.clear() }) { load() }
+        // An unfinished game in the folders still needs its files.
+        local({ graph.staging.keepOnly(graph.journal.neededDownloads()) }) { load() }
     }
 
     private fun askToDisconnect() = AlertDialog.Builder(this)

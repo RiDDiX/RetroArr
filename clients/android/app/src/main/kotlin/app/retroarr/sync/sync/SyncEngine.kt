@@ -49,6 +49,9 @@ class SyncEngine(
     /** Bytes still to load, by game. */
     private val pending = LinkedHashMap<String, Long>()
     private var pendingBytes = 0L
+
+    /** What the games in [pending] have already, by game. */
+    private val present = HashMap<String, Set<String>>()
     private val updates = HashMap<String, Int>()
     private val retries = Retries(stop) { report(Work.RECONNECTING, loaded, loadBytes) }
     private var games = 0
@@ -160,7 +163,9 @@ class SyncEngine(
     private fun checkNetwork() = graph.networks.check(settings.anyNetwork)
 
     private fun await(setId: String, staged: Map<String, Long> = graph.staging.loaded()) {
-        val bytes = sets[setId]?.let { graph.space.toLoad(planner.plan(it), staged) } ?: 0
+        val plan = sets[setId]?.let { planner.plan(it) }
+        val bytes = plan?.let { graph.space.toLoad(it, staged) } ?: 0
+        present[setId] = plan?.present.orEmpty()
         pending[setId] = bytes
         pendingBytes += bytes
     }
@@ -208,7 +213,7 @@ class SyncEngine(
         if (plan.problem != null) throw SyncException(plan.problem, plan.detail)
         if (plan.isPresent) {
             graph.localFiles.install(server, set, plan.files.map { it.doc!!.key })
-            dropStaged(set.files)
+            dropStaged(set.files, tree)
             return QueueStatus.PRESENT
         }
         collisions[setId]?.let { throw SyncException(Problem.TWO_GAMES, it) }
@@ -216,35 +221,36 @@ class SyncEngine(
             throw SyncException(Problem.NOT_CONFIRMED, plan.replaced.joinToString("\n") { it.file.path })
         }
         plan.target!!.let { it.tree.verify(it.subfolder) }
-        graph.space.check(plan)
+        val keep = neededLater(tree)
+        graph.space.check(plan, keep)
 
         val writes = plan.writes.map { it.file }
-        val volume = graph.volumes.staging(plan.target.tree.uri)
-        val downloader = Downloader(api, graph.staging, stop, ::checkNetwork, retries) {
+        val staged = graph.staging.loaded()
+        val downloader = Downloader(api, graph.staging, stop, ::checkNetwork, retries, HashSet(staged.keys)) {
             loaded += it
             speed.add(it)
             report(Work.LOADING, loaded, loadBytes)
         }
-        loadBytes = graph.space.toLoad(plan)
+        loadBytes = graph.space.toLoad(plan, staged)
         report(Work.LOADING, 0, loadBytes)
-        for (file in writes) downloader.fetch(set, file, volume)
+        for (file in writes) downloader.fetch(set, file, plan.target.tree)
 
         copyBytes = writes.sumOf { it.size } + (plan.renewed?.file?.size ?: 0)
         report(Work.COPYING, 0, copyBytes)
-        publisher.publish(server, plan)
+        publisher.publish(server, plan, keep)
         queue.confirm(setId, null)
-        dropStaged(writes)
+        dropStaged(writes, tree)
         return QueueStatus.INSTALLED
     }
 
     /** Files another waiting or unfinished game needs as well stay, so they are loaded once. */
-    private fun dropStaged(files: List<RemoteFile>) {
-        val staged = graph.staging.loaded().keys
-        if (files.none { it.sha256 in staged }) return
-        val needed = pending.keys.flatMapTo(HashSet()) { id -> sets[id]?.files.orEmpty().map { it.sha256 } }
-        needed += graph.journal.neededDownloads()
-        files.mapNotNull { it.sha256 }.filter { it !in needed }.forEach(graph.staging::drop)
-    }
+    private fun dropStaged(files: List<RemoteFile>, tree: Uri?) =
+        graph.staging.drop(files.mapNotNullTo(HashSet()) { it.sha256 }) { neededLater(tree) }
+
+    private fun neededLater(tree: Uri?): Set<String> =
+        pending.keys.flatMapTo(HashSet(graph.journal.neededDownloads(tree))) { id ->
+            sets[id]?.files.orEmpty().mapNotNull { it.sha256 } - present[id].orEmpty()
+        }
 
     private fun report(work: Work, done: Long = 0, bytes: Long = 0) = onProgress(
         Progress(

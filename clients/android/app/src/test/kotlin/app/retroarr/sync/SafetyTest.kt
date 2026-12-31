@@ -1,6 +1,7 @@
 package app.retroarr.sync
 
 import android.database.sqlite.SQLiteException
+import app.retroarr.sync.files.Volumes
 import app.retroarr.sync.store.Phase
 import app.retroarr.sync.store.QueueStatus.INSTALLED
 import app.retroarr.sync.store.QueueStatus.PRESENT
@@ -18,25 +19,27 @@ import java.io.File
 
 /** Somebody else changes the folders while a game is on its way into them, or between a kill and the next start. */
 @RunWith(RobolectricTestRunner::class)
-class SafetyTest {
+open class SafetyTest {
+    protected open val authority get() = TestStorage.AUTHORITY
+
     @get:Rule
-    val device = TestDevice()
+    val device = TestDevice(authority)
 
     @get:Rule
     val temp = TemporaryFolder()
 
     private class Killed : Error()
 
-    private val card get() = device.card
-    private val a1 = TestFile("a.bin", content("a 1", 4_000))
-    private val b1 = TestFile("b.bin", content("b 1", 3_000))
+    protected val card get() = device.card
+    protected val a1 = TestFile("a.bin", content("a 1", 4_000))
+    protected val b1 = TestFile("b.bin", content("b 1", 3_000))
     private val a2 = TestFile("a.bin", content("a 2", 4_000))
     private val b2 = TestFile("b.bin", content("b 2", 3_000))
-    private val cue1 = TestFile("Racer.cue", content("cue 1", 300))
+    protected val cue1 = TestFile("Racer.cue", content("cue 1", 300))
     private val cue2 = TestFile("Racer.cue", content("cue 2", 300))
-    private val game = TestGame(1, "Racer", "psx", a1, b1, cue1)
+    protected val game = TestGame(1, "Racer", "psx", a1, b1, cue1)
 
-    private fun inFolder(vararg files: TestFile) = files.associate { "psx/${it.path}" to it.sha256 }
+    protected fun inFolder(vararg files: TestFile) = files.associate { "psx/${it.path}" to it.sha256 }
 
     /** The first version is installed, and the user agreed to replace it with [files]. */
     private fun prepareUpdate(vararg files: TestFile) {
@@ -53,7 +56,7 @@ class SafetyTest {
     }
 
     /** Runs until [event] of the card has happened. */
-    private fun killAfter(event: String) {
+    protected fun killAfter(event: String) {
         card.after = { if (it == event) throw Killed() }
         try {
             device.run()
@@ -82,7 +85,7 @@ class SafetyTest {
         device.graph.database.change("DROP TRIGGER kill")
     }
 
-    private fun recover(): Problem? {
+    protected fun recover(): Problem? {
         device.restart()
         return device.graph.run { publisher(targets(), StopSignal()).recover() }.values.singleOrNull()?.problem
     }
@@ -99,7 +102,7 @@ class SafetyTest {
         return other to folder
     }
 
-    private fun assertSettled() = assertEquals(0, device.graph.journal.open().size)
+    protected fun assertSettled() = assertEquals(0, device.graph.journal.open().size)
 
     @Test
     fun `without renaming nothing is deleted when one of the files has changed`() {
@@ -198,6 +201,29 @@ class SafetyTest {
         assertEquals(inFolder(a2, b2, cue2), device.files())
         assertSettled()
         assertEquals(GameState.PRESENT, device.game("Racer").state)
+    }
+
+    /** Without power in the middle of a rename a card can have both names, and its check empties one of them. */
+    @Test
+    fun `an old file that is there twice after a power loss`() {
+        for (isAsideEmpty in listOf(true, false)) {
+            prepareUpdate(a2, b2, cue2)
+            card.after = { if (it.startsWith("rename a.bin >")) throw Killed() }
+            try {
+                device.run()
+            } catch (e: Killed) {
+                card.after = {}
+            }
+            val old = File(device.roms, "psx/a.bin")
+            val aside = File(device.roms, "psx/" + device.graph.journal.open().single().files.single { it.name == "a.bin" }.asideName)
+            if (isAsideEmpty) assertTrue(aside.renameTo(old) && aside.createNewFile()) else assertTrue(old.createNewFile())
+            assertEquals(null, recover())
+            assertEquals(inFolder(a2, b2, cue2), device.files())
+            assertSettled()
+            device.close()
+            device.open()
+            game.files = listOf(a1, b1, cue1)
+        }
     }
 
     @Test
@@ -413,7 +439,7 @@ class SafetyTest {
     }
 
     @Test
-    fun `a card that is gone for good does not keep a game from another one`() {
+    open fun `a card that is gone for good does not keep a game from another one`() {
         device.server.games += game
         device.refresh()
         device.choose()
@@ -436,6 +462,36 @@ class SafetyTest {
         assertEquals(null, recover())
         assertSettled()
         assertEquals(emptyMap<String, String>(), device.files())
+        assertEquals(PRESENT, device.sync()["Racer"]!!.status)
+    }
+}
+
+/** The same where downloads are moved into place. */
+class MovedSafetyTest : SafetyTest() {
+    override val authority get() = Volumes.STORAGE_PROVIDER
+
+    @Test
+    override fun `a card that is gone for good does not keep a game from another one`() {
+        device.server.games += game
+        device.refresh()
+        device.choose()
+        killAfter("move .retroarr-${b1.sha256}.new")
+        card.gone = true
+        assertEquals(Problem.FOLDER_GONE, recover())
+
+        val other = temp.newFolder("Games")
+        card.others["primary"] = temp.root
+        device.graph.settings.baseTree = TestStorage.pick(device.context, "Games", authority, "primary")
+        assertEquals(INSTALLED, device.sync()["Racer"]!!.status)
+        assertEquals(3, other.walk().count { it.isFile })
+        assertEquals(PRESENT, device.sync()["Racer"]!!.status)
+
+        // The old card comes back with one download left on it, and the game there is finished.
+        card.gone = false
+        assertEquals(null, recover())
+        assertSettled()
+        assertEquals(inFolder(a1, b1, cue1), device.files())
+        assertEquals(emptyList<File>(), device.staged())
         assertEquals(PRESENT, device.sync()["Racer"]!!.status)
     }
 }

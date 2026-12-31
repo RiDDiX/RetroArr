@@ -29,6 +29,9 @@ The APK is `app/build/outputs/apk/debug/app-debug.apk`, signed with the debug ke
 
 - A file the app has not made is never overwritten or deleted. Its own files are replaced only with consent for exactly that change.
 - Nothing appears in a game folder before all files of the game are complete and checked. The entry point comes last.
-- `Publisher` writes each step to the journal before it takes it. After a kill the next start finishes the game or removes what the app left.
+- On Android's own storage provider, downloads are staged in `.retroarr-sync` in the picked folder and published with a move and a rename. They are named `.retroarr-<sha256>.part`, and `.new` once complete, so that frontends don't take them for games.
+- With other providers, downloads are staged in the app's own folder and copied. An entry point that stays the same is copied everywhere, and so is a file that is needed again: only the last use of a download moves it.
+- Copies are read back. A moved file is not: its SHA-256 is that of the received bytes. Only what an earlier process left is read once, before an old file goes for it.
+- `Publisher` writes each step to the journal before it takes it. After a kill the next start finishes the game or takes it back. Copies are then deleted, but a moved file is the only one of its download and goes back to `.retroarr-sync`.
 - The token goes to the paired server and nowhere else: not into logs, the database, the diagnosis text or a redirect.
 - `targetSdk` stays at 36 until the app asks for the local network permission that Android 17 demands from 37 on.

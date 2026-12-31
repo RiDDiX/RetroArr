@@ -4,7 +4,6 @@ import android.database.Cursor
 import android.net.Uri
 import app.retroarr.sync.files.Doc
 import app.retroarr.sync.net.GameSet
-import kotlin.math.abs
 
 /** What the app knows about a file in a target folder. */
 class LocalFile(
@@ -20,8 +19,7 @@ class LocalFile(
     /** Content the app wrote, null when the file is not from the app. */
     val written: String?,
 ) {
-    /** FAT keeps only every second second, so a card that was taken out can show another time for the same file. */
-    fun isUnchanged(doc: Doc) = doc.size == size && abs(doc.modified - modified) < 2_000
+    fun isUnchanged(doc: Doc) = doc.size == size && doc.hasTime(modified)
 }
 
 class InstalledFile(val file: LocalFile, val current: Boolean)

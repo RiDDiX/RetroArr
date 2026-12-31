@@ -18,6 +18,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import kotlin.math.abs
 
 class Doc(
     val uri: Uri,
@@ -26,9 +27,13 @@ class Doc(
     val size: Long,
     val modified: Long,
     val canRename: Boolean,
+    val canMove: Boolean,
 ) {
     /** Names the document whatever folder the user picked to get there. */
     val key: String get() = "${uri.authority}/${DocumentsContract.getDocumentId(uri)}"
+
+    /** FAT keeps only every second second, so a card that was taken out can show another time for the same file. */
+    fun hasTime(time: Long) = abs(modified - time) < 2_000
 }
 
 /**
@@ -86,6 +91,19 @@ class Tree(private val resolver: ContentResolver, val uri: Uri) {
         return matches.find { it.name == name } ?: matches.firstOrNull()
     }
 
+    fun files(folder: Doc): List<Doc> = children(folder).values.flatten().filter { !it.isFolder }
+
+    fun isEmpty(folder: Doc) = children(folder).isEmpty()
+
+    /**
+     * The document at exactly [path] as it is now, without a listing. Only for Android's own storages, where the id of
+     * a document is its path. Fails when the picked folder can't be reached.
+     */
+    fun at(path: String): Doc? {
+        val id = DocumentsContract.getTreeDocumentId(uri)
+        return current(DocumentsContract.buildDocumentUriUsingTree(uri, if (id.endsWith(':')) id + path else "$id/$path"))
+    }
+
     /** The folder at [path], created as far as it is missing. */
     fun folder(path: String): Doc = path.split('/').filter { it.isNotEmpty() }.fold(root) { folder, name ->
         val child = child(folder, name) ?: create(folder, name, Document.MIME_TYPE_DIR)
@@ -101,7 +119,10 @@ class Tree(private val resolver: ContentResolver, val uri: Uri) {
             DocumentsContract.createDocument(resolver, folder.uri, type, name)?.let { query(it).firstOrNull() }
         } ?: throw broken(Problem.STORAGE_REFUSED, name)
         added(folder, doc)
-        return claimed(folder, doc, name)
+        if (composed(doc.name) == composed(name)) return doc
+        // The app has made it itself, so it may go again.
+        delete(folder, doc)
+        throw misnamed(folder, name)
     }
 
     /**
@@ -117,16 +138,31 @@ class Tree(private val resolver: ContentResolver, val uri: Uri) {
         return renamed
     }
 
-    /** Gives [doc], a file of the app, the name an emulator looks for. */
-    fun place(folder: Doc, doc: Doc, name: String): Doc = claimed(folder, rename(folder, doc, name), name)
+    /** Into another folder of this tree under the same name. Fails when that is taken there. */
+    fun move(from: Doc, doc: Doc, to: Doc): Doc {
+        val moved = attempt(Problem.STORAGE_REFUSED, doc.name) {
+            DocumentsContract.moveDocument(resolver, doc.uri, from.uri, to.uri)?.let { query(it).firstOrNull() }
+        } ?: throw broken(Problem.STORAGE_REFUSED, doc.name)
+        removed(from, doc)
+        added(to, moved)
+        return moved
+    }
 
-    /** The app has made [doc] itself, so it may go again when the provider gave it another name than [wanted]. */
-    private fun claimed(folder: Doc, doc: Doc, wanted: String): Doc {
-        if (composed(doc.name) == composed(wanted)) return doc
-        delete(folder, doc)
+    /** Gives [doc], a file of the app, the name an emulator looks for. */
+    fun place(folder: Doc, doc: Doc, name: String): Doc {
+        val placed = rename(folder, doc, name)
+        if (composed(placed.name) == composed(name)) return placed
+        // It can be the only copy of a download, so it only goes when nothing would find it again.
+        val back = rename(folder, placed, doc.name)
+        if (composed(back.name) != composed(doc.name)) delete(folder, back)
+        throw misnamed(folder, name)
+    }
+
+    /** Why the provider gave a document of the app another name than [wanted]. */
+    private fun misnamed(folder: Doc, wanted: String): SyncException {
         reread(folder)
         val taken = child(folder, wanted) != null
-        throw SyncException(if (taken) Problem.FOREIGN_FILE else Problem.NAME_REFUSED, wanted)
+        return SyncException(if (taken) Problem.FOREIGN_FILE else Problem.NAME_REFUSED, wanted)
     }
 
     fun delete(folder: Doc, doc: Doc) {
@@ -142,6 +178,10 @@ class Tree(private val resolver: ContentResolver, val uri: Uri) {
             writer(stream)
             sync(stream)
         }
+    }
+
+    fun append(doc: Doc): FileOutputStream = attempt(Problem.STORAGE_REFUSED, doc.name) {
+        ParcelFileDescriptor.AutoCloseOutputStream(resolver.openFileDescriptor(doc.uri, "wa") ?: throw FileNotFoundException())
     }
 
     private fun sync(stream: FileOutputStream) = try {
@@ -193,6 +233,7 @@ class Tree(private val resolver: ContentResolver, val uri: Uri) {
                     size = if (it.isNull(3)) -1 else it.getLong(3),
                     modified = it.getLong(4),
                     canRename = flags and Document.FLAG_SUPPORTS_RENAME != 0,
+                    canMove = flags and Document.FLAG_SUPPORTS_MOVE != 0,
                 )
             }
         }

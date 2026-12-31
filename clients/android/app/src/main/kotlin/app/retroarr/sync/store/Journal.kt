@@ -1,6 +1,7 @@
 package app.retroarr.sync.store
 
 import android.net.Uri
+import app.retroarr.sync.files.Download
 import app.retroarr.sync.net.GameSet
 import app.retroarr.sync.net.RemoteFile
 import org.json.JSONObject
@@ -51,6 +52,8 @@ class PublicationFile(
     var direct: Boolean,
     var step: Step,
 ) {
+    /** The download itself goes into the folder. Until then it lies in the staging area under [tempName]. */
+    val isMoved get() = tempName == Download.nameOf(sha256)
     val folder get() = path.substringBeforeLast('/', "")
     val name get() = path.substringAfterLast('/')
 }
@@ -68,28 +71,32 @@ class Publication(
     /** False once an old file is deleted for good, which only happens where the provider can't rename. */
     val canUndo get() = files.none { it.direct && it.oldName != null && it.step != Step.NONE }
 
-    /** Its downloads are not yet all in the target folder, and it goes on after a restart. */
-    val needsDownloads get() = phase == Phase.SWAPPING && files.any { it.direct }
+    /**
+     * It goes on after a restart, and its downloads are not yet all in the target folder. While tidying they should be,
+     * but a card can lose the last moves when the power goes.
+     */
+    val needsDownloads
+        get() = (phase == Phase.SWAPPING || phase == Phase.TIDYING) && files.any { it.direct || it.isMoved }
 }
 
 /** Remembers which documents the app is working on, so that a restart touches these and no others. */
 class Journal(private val database: Database) {
 
-    /** [files] pairs each new file with the name of the file it replaces. */
-    fun begin(server: String, set: GameSet, tree: Uri, subfolder: String, files: List<Pair<RemoteFile, String?>>) =
+    /** [files] has with each new file the name of the file it replaces, and that of the download if it is moved. */
+    fun begin(server: String, set: GameSet, tree: Uri, subfolder: String, files: List<Triple<RemoteFile, String?, String?>>) =
         database.transaction {
             database.change(
                 "INSERT INTO publication (server, item, tree, subfolder, phase) VALUES (?, ?, ?, ?, ?)",
                 server, set.json, tree.toString(), subfolder, Phase.WRITING.name,
             )
             val id = database.query("SELECT last_insert_rowid()") { it.getLong(0) }.first()
-            for ((file, oldName) in files) {
+            for ((file, oldName, movable) in files) {
                 val mark = UUID.randomUUID().toString().take(8)
                 database.change(
                     """INSERT INTO publication_file (publication, path, size, sha256, temp_name, old_name, aside_name, step)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                     id, if (subfolder.isEmpty()) file.path else "$subfolder/${file.path}", file.size, file.sha256,
-                    ".retroarr-$mark.new", oldName, oldName?.let { ".retroarr-$mark.old" }, Step.NONE.name,
+                    movable ?: ".retroarr-$mark.new", oldName, oldName?.let { ".retroarr-$mark.old" }, Step.NONE.name,
                 )
             }
             load("WHERE id = ?", id).single()
@@ -97,9 +104,13 @@ class Journal(private val database: Database) {
 
     fun open(): List<Publication> = load("ORDER BY id")
 
-    /** SHA-256 of the downloads that have to stay for games that go on after a restart. */
-    fun neededDownloads(): Set<String> =
-        open().filter { it.needsDownloads }.flatMapTo(HashSet()) { it.files.map { file -> file.sha256 } }
+    /**
+     * SHA-256 of the downloads that have to stay for games that go on after a restart. One that is moved only helps in
+     * the picked folder it lies in, so with a [tree] those of other folders don't count.
+     */
+    fun neededDownloads(tree: Uri? = null): Set<String> = open().filter { it.needsDownloads }.flatMapTo(HashSet()) {
+        it.files.filter { file -> !file.isMoved || tree == null || it.tree == tree }.map { file -> file.sha256 }
+    }
 
     fun phase(publication: Publication, phase: Phase) {
         database.change("UPDATE publication SET phase = ? WHERE id = ?", phase.name, publication.id)

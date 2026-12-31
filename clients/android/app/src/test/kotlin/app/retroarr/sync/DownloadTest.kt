@@ -2,6 +2,8 @@ package app.retroarr.sync
 
 import app.retroarr.sync.TestServer.Companion.brokenOff
 import app.retroarr.sync.TestServer.Companion.error
+import app.retroarr.sync.files.Staging
+import app.retroarr.sync.files.Volumes
 import app.retroarr.sync.store.QueueStatus.FAILED
 import app.retroarr.sync.store.QueueStatus.INSTALLED
 import app.retroarr.sync.store.QueueStatus.PRESENT
@@ -19,12 +21,15 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 
+/** Loads into the app's own folder. */
 @RunWith(RobolectricTestRunner::class)
-class DownloadTest {
-    @get:Rule
-    val device = TestDevice()
+open class DownloadTest {
+    protected open val authority get() = TestStorage.AUTHORITY
 
-    private val rom = TestFile("Game.gb", content("game", 1_000_000))
+    @get:Rule
+    val device = TestDevice(authority)
+
+    protected val rom = TestFile("Game.gb", content("game", 1_000_000))
     private val server get() = device.server
     private val rest get() = server.fileRequests.map { it.headers["Range"] }
 
@@ -37,10 +42,12 @@ class DownloadTest {
         assertEquals(emptyList<File>(), device.staged())
     }
 
+    protected open val part get() = File(device.graph.volumes.all().first().staging, rom.sha256 + ".part")
+
     /** Leaves the first [size] bytes in the staging area, as a killed process does. */
-    private fun part(bytes: ByteArray, size: Int = bytes.size) {
-        val folder = device.graph.volumes.all().first().staging.also { it.mkdirs() }
-        File(folder, rom.sha256 + ".part").writeBytes(bytes.copyOf(size))
+    protected fun part(bytes: ByteArray, size: Int = bytes.size) {
+        part.parentFile!!.mkdirs()
+        part.writeBytes(bytes.copyOf(size))
     }
 
     @Test
@@ -234,8 +241,8 @@ class DownloadTest {
         addGame()
         val other = TestFile("Small.gb", content("small"))
         server.games += TestGame(2, "Small", "gb", other)
-        val folder = device.graph.volumes.all().first().staging.also { it.mkdirs() }
-        Files.createSymbolicLink(File(folder, rom.sha256 + ".part").toPath(), File("/dev/full").toPath())
+        part.parentFile!!.mkdirs()
+        Files.createSymbolicLink(part.toPath(), File("/dev/full").toPath())
 
         val results = device.sync()
         assertEquals(Problem.NO_SPACE, results["Game"]!!.problem)
@@ -298,13 +305,14 @@ class DownloadTest {
         assertEquals(RunState.FINISHED, device.runState)
     }
 
+    /** Nobody can read a folder as a file. */
+    protected open fun leaveUnreadablePart() = assertTrue(part.mkdirs())
+
     @Test
     fun `a part that can't be read fails once and is loaded again`() {
         addGame()
         server.games += TestGame(2, "Other", "gb", TestFile("Other.gb", content("other")))
-        // Nobody can read a folder as a file.
-        val folder = device.graph.volumes.all().first().staging
-        assertTrue(File(folder, rom.sha256 + ".part").mkdirs())
+        leaveUnreadablePart()
         val results = device.sync()
         assertEquals(Problem.STORAGE_REFUSED, results["Game"]!!.problem)
         assertEquals(INSTALLED, results["Other"]!!.status)
@@ -323,5 +331,16 @@ class DownloadTest {
         device.run()
         assertEquals(RunState.INTERRUPTED, device.runState)
         assertEquals(Problem.STORAGE_REFUSED, device.graph.settings.runProblem)
+    }
+}
+
+/** The same into the folder on the card from which the files are moved. */
+class MovedDownloadTest : DownloadTest() {
+    override val authority get() = Volumes.STORAGE_PROVIDER
+    override val part get() = File(device.roms, "${Staging.FOLDER}/.retroarr-${rom.sha256}.part")
+
+    override fun leaveUnreadablePart() {
+        part(rom.bytes, 400_000)
+        device.card.broken = part.name
     }
 }

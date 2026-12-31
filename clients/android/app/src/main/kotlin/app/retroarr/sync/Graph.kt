@@ -37,7 +37,7 @@ class Graph(private val context: Context) {
     val errors = ErrorLog(database)
     val networks = Networks(context)
     val volumes = Volumes(context)
-    val staging = Staging(volumes)
+    val staging = Staging(volumes, context.contentResolver)
     val space = Space(volumes, staging)
     val progress = ProgressHub()
     val library = Library(this)
@@ -46,7 +46,7 @@ class Graph(private val context: Context) {
     /** A fresh look at the target folders. */
     fun targets() = Targets(context.contentResolver, settings, platformFolders)
 
-    fun publisher(targets: Targets, stop: StopSignal, onBytes: (Int) -> Unit = {}) =
+    fun publisher(targets: Targets, stop: StopSignal, onBytes: (Long) -> Unit = {}) =
         Publisher(database, journal, localFiles, targets, staging, stop, onBytes)
 
     /** The paired server. Without a readable token the user has to pair again. */

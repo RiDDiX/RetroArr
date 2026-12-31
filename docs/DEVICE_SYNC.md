@@ -88,6 +88,16 @@ Without a device that asks, RetroArr reads nothing for the sync and lets the dis
 
 BIOS files are off. Release them one by one under **Settings → Devices → Edit**. Then turn on **Settings → BIOS files** in the app, choose a folder for them, and tick them in the list like games.
 
+## Temporary files
+
+Until all files of a game are loaded and checked, they lie in the hidden folder `.retroarr-sync` in the folder you picked. Then the app moves them to the game's place, so a new game needs its space only once. An update also needs the space of the old files until the new ones are in place.
+
+This works on the device's own storage and on memory cards. If the picked folder belongs to another app, for example one for network shares, the games are loaded into RetroArr Sync's own folder and copied from there. That takes longer, and the game being copied needs its space twice.
+
+An unfinished download stays there and the next sync goes on with it. To delete it, open **Settings → Temporary files** in the app while no sync is running. If a sync broke off while it put a game in place, that game's files stay until the next sync has finished it.
+
+Uninstalling the app leaves `.retroarr-sync` behind. You can then delete the folder with a file manager that shows hidden files; finished games are not in it.
+
 ## Update and rollback
 
 An update adds four tables to the database: `SyncDevices`, `SyncDeviceCollections`, `SyncDeviceBiosFiles` and `SyncFileHashes`. No existing table changes. An older RetroArr ignores them, so going back needs only the older image. To remove them as well, delete the tables in the reverse order.
