@@ -1,6 +1,6 @@
 {
   "name": "retroarr",
-  "version": "1.0.253",
+  "version": "1.0.254",
   "description": "RetroArr - A PVR for Video Games",
   "scripts": {
     "build": "webpack --node-env production --config ./frontend/build/webpack.config.js",

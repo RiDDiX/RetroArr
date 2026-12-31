@@ -1,3 +1,8 @@
+## v1.0.254 (2026-12-31)
+
+### Changes
+- feat: add .nup (Switch 2) support and .xcz in update search (360dd4c)
+
 ## v1.0.253 (2026-12-31)
 
 ### Changes
