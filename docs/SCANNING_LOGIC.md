@@ -90,6 +90,9 @@ The scanner recognizes serials from **all regions** (USA, EUR, JP, Asia) to iden
 *   **Sega:** `.md`, `.gen`, `.smd`, `.sms`, `.gg` -> `sega_genesis`
 *   **PC Engine:** `.pce` -> `pc_engine`
 
+### Archives
+*   `.zip` and `.7z` count as game files in the folder of a console, handheld, or arcade platform, next to its own formats.
+
 ### PC / Default
 *   **Clustering:** Only active for `.exe`, `.bat`, `.sh`.
 *   **ISO:** `.iso` images are treated as individual games (One File = One Game).

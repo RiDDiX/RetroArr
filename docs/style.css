@@ -85,6 +85,7 @@ img { max-width: 100%; height: auto; }
 
 .nav-links a { color: var(--text-muted); font-size: 0.9rem; font-weight: 500; }
 .nav-links a:hover { color: var(--text); }
+.nav-links .btn-primary, .nav-links .btn-primary:hover { color: #070a0f; }
 
 /* ===== Buttons ===== */
 .btn {
@@ -196,6 +197,10 @@ img { max-width: 100%; height: auto; }
   border: 1px solid var(--border);
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255,255,255,0.03);
 }
+
+/* ===== Support ===== */
+.support { padding: 96px 0 64px; text-align: center; }
+.support-text { color: var(--text-muted); max-width: 640px; margin: 0 auto 28px; }
 
 /* ===== Features ===== */
 .features {
@@ -414,7 +419,7 @@ pre code { color: var(--text-muted); }
 
 .footer-logo { width: 36px; height: 36px; border-radius: 8px; }
 
-.footer-links { display: flex; gap: 24px; }
+.footer-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; }
 .footer-links a { color: var(--text-muted); font-size: 0.9rem; }
 .footer-links a:hover { color: var(--text); }
 
@@ -450,6 +455,7 @@ pre code { color: var(--text-muted); }
 /* ===== Responsive ===== */
 @media (max-width: 768px) {
   .nav-links a:not(.btn) { display: none; }
+  .nav-links { gap: 10px; }
 
   .hero { padding-top: 120px; }
   .hero h1 { font-size: 2rem; }
@@ -461,13 +467,14 @@ pre code { color: var(--text-muted); }
 
   .screenshot-grid { grid-template-columns: 1fr; }
 
-  .install-grid { grid-template-columns: 1fr; }
+  .install-grid { grid-template-columns: minmax(0, 1fr); }
 
   .platform-tags { gap: 6px; }
   .platform-tags span { font-size: 0.75rem; padding: 4px 10px; }
 }
 
 @media (max-width: 480px) {
+  .nav-brand span { display: none; }
   .hero-badges { gap: 6px; }
   .badge { font-size: 0.7rem; padding: 4px 10px; }
 }

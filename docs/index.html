@@ -31,6 +31,7 @@
         <a href="#install">Install</a>
         <a href="https://github.com/RiDDiX/RetroArr/blob/main/README.md" target="_blank" rel="noopener">Docs</a>
         <a href="https://github.com/RiDDiX/RetroArr/blob/main/docs/PLUGIN_GUIDE.md" target="_blank" rel="noopener">Plugins</a>
+        <a href="#support" class="btn btn-primary btn-sm">Support</a>
         <a href="https://github.com/RiDDiX/RetroArr" class="btn btn-outline btn-sm" target="_blank" rel="noopener">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
           GitHub
@@ -55,11 +56,25 @@
         <span class="badge">Self-Hosted</span>
         <span class="badge">Docker Ready</span>
         <span class="badge">170+ Platforms</span>
+        <span class="badge">Android Sync</span>
       </div>
     </div>
     <div class="hero-screenshot-wrapper">
       <div class="container">
         <img src="screenshots/dashboard.png" alt="RetroArr Dashboard" class="hero-screenshot">
+      </div>
+    </div>
+  </section>
+
+  <!-- Support -->
+  <section id="support" class="support">
+    <div class="container">
+      <h2 class="section-title">Support RetroArr</h2>
+      <p class="support-text">RetroArr is free and open source. If you enjoy it, a donation helps to keep it going. Every bit counts, thank you!</p>
+      <div class="hero-buttons">
+        <a href="https://github.com/sponsors/RiDDiX" class="btn btn-primary btn-lg" target="_blank" rel="noopener">GitHub Sponsors</a>
+        <a href="https://www.paypal.me/RiDDiX93" class="btn btn-ghost btn-lg" target="_blank" rel="noopener">PayPal</a>
+        <a href="https://ko-fi.com/riddix" class="btn btn-ghost btn-lg" target="_blank" rel="noopener">Ko-fi</a>
       </div>
     </div>
   </section>
@@ -103,17 +118,32 @@
         <div class="feature-card">
           <div class="feature-icon">🔗</div>
           <h3>Integrations</h3>
-          <p>Connect with Prowlarr, Steam, GOG, IGDB, and ScreenScraper. Automated download management and import.</p>
+          <p>Connect with Prowlarr, Jackett, Steam, GOG, and five download clients. Search releases, download, and import in one place.</p>
         </div>
         <div class="feature-card">
           <div class="feature-icon">🏷️</div>
           <h3>Tags & Collections</h3>
-          <p>Organize games with custom tags, smart collections, favorites, and personal ratings and reviews.</p>
+          <p>Organize games with tags, favorites, ratings, and collections. Add a game to a collection from the library or its own page.</p>
         </div>
         <div class="feature-card">
           <div class="feature-icon">🕹️</div>
           <h3>Play in Browser</h3>
           <p>Built-in retro emulator powered by EmulatorJS. Play supported platforms directly from the web UI with save state support.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon"><svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 6v7m-3-3 3 3 3-3M10 18h4"/></svg></div>
+          <h3>Android Sync</h3>
+          <p>Send your collections to an Android handheld and play offline. Checked downloads, internal storage and SD card side by side. <a href="https://github.com/RiDDiX/RetroArr/blob/main/docs/DEVICE_SYNC.md" target="_blank" rel="noopener">How it works</a></p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon"><svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l3-8 6 16 3-8h4"/></svg></div>
+          <h3>Monitoring</h3>
+          <p>Flag a game or a whole platform. RetroArr searches your indexers on a schedule and can grab the best release by itself.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon"><svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div>
+          <h3>LanCache Prefill</h3>
+          <p>Warm your LanCache for Steam, Battle.net, and Epic from the web UI, with a live log. <a href="https://github.com/RiDDiX/RetroArr/blob/main/docs/LANCACHE_PREFILL.md" target="_blank" rel="noopener">Read the guide</a></p>
         </div>
       </div>
     </div>
@@ -211,8 +241,18 @@
         </div>
 
         <div class="install-card">
+          <h3>Android App</h3>
+          <p>RetroArr Sync brings the games of your collections to a handheld with Android 8.0 or newer:</p>
+          <div class="download-buttons">
+            <a href="https://github.com/RiDDiX/RetroArr/releases/latest" class="btn btn-outline btn-sm">Android APK</a>
+            <a href="https://github.com/RiDDiX/RetroArr/blob/main/docs/DEVICE_SYNC.md" class="btn btn-outline btn-sm" target="_blank" rel="noopener">Setup Guide</a>
+          </div>
+          <p class="install-hint">Needs RetroArr on Docker or headless, reachable over HTTPS. Pair it in <strong>Settings → Devices</strong></p>
+        </div>
+
+        <div class="install-card">
           <h3>🔑 First-Run API Key</h3>
-          <p>On first start RetroArr generates an API key in <code>config/apikey.json</code>. Loopback requests (the Docker healthcheck, the bundled web UI) work without it. LAN and remote clients need to send it as a header:</p>
+          <p>On first start RetroArr generates an API key in <code>config/apikey.json</code>. The web UI asks for it once. Only the desktop app works without it on its own machine. Scripts send it as a header:</p>
           <pre><code>curl -H "X-Api-Key: &lt;your-key&gt;" \
      http://your-host:2727/api/v3/games</code></pre>
           <p class="install-hint">View or rotate the key in <strong>Settings → API access</strong>. EmulatorJS assets and the player iframe are exempt from the key, since browsers can't attach headers to <code>&lt;script&gt;</code> tags.</p>
@@ -256,6 +296,8 @@
         <a href="https://github.com/RiDDiX/RetroArr/issues" target="_blank" rel="noopener">Issues</a>
         <a href="https://github.com/RiDDiX/RetroArr/blob/main/README.md" target="_blank" rel="noopener">Docs</a>
         <a href="https://github.com/RiDDiX/RetroArr/blob/main/docs/PLUGIN_GUIDE.md" target="_blank" rel="noopener">Plugins</a>
+        <a href="https://github.com/RiDDiX/RetroArr/blob/main/docs/DEVICE_SYNC.md" target="_blank" rel="noopener">Device Sync</a>
+        <a href="#support">Support</a>
       </div>
       <p class="footer-copy">&copy; 2026 RetroArr. Open Source under MIT License.</p>
     </div>
@@ -276,7 +318,7 @@
     });
 
     // Smooth scroll
-    document.querySelectorAll('a[href^="#"]').forEach(a => {
+    document.querySelectorAll('a[href^="#"]:not([href="#"])').forEach(a => {
       a.addEventListener('click', e => {
         e.preventDefault();
         const target = document.querySelector(a.getAttribute('href'));

@@ -17,6 +17,14 @@
 
 Think Radarr/Sonarr, but for video games. RetroArr scans your library, fetches metadata, organizes files, searches indexers, and automates downloads across PC, retro consoles, handhelds, and arcade platforms. One tool, one UI.
 
+## Support
+
+RetroArr is free and open source. If you enjoy it, a donation helps to keep it going. Every bit counts, thank you!
+
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsors-db61a2?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/RiDDiX)
+[![PayPal](https://img.shields.io/badge/PayPal-Donate-0070ba?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.me/RiDDiX93)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/riddix)
+
 ## Quick Start
 
 ```yaml
@@ -62,14 +70,26 @@ If you only plan to proxy through SWAG with a real cert, drop the `2728` line fr
 - PlayStation serial extraction (SCES/SCUS/SLUS/SLES/CUSA/PPSA/…) so the title gets cleaned and metadata finds the right entry
 - Nintendo Switch Title ID parsing (base vs patch vs DLC via bit flags)
 - Region, language and revision tags parsed from filenames
-- Multi-file games: `.cue` + `.bin`, `.m3u` for multi-disc, `.gdi` tracks, folder-based PS3/Wii U, `.chd`, `.nsz`/`.xcz`
+- Multi-file games: `.cue` + `.bin`, `.m3u` for multi-disc, `.gdi` tracks, folder-based PS3/Wii U, `.chd`, `.nsz`/`.xcz`. `.zip` and `.7z` archives count as games on every console, handheld, and arcade platform
 - Rescan heals wrong platforms by re-reading the path, deduplicates after folder moves
 
 **Downloads & indexers**
 - Indexer backends: **Prowlarr**, **Jackett**, **Hydra Launcher**
 - Download clients: **qBittorrent**, **Transmission**, **Deluge**, **SABnzbd**, **NZBGet**
+- Search categories per platform by default, or your own Newznab selection for the manual release search (Settings → Indexers)
+- GOG games you own show up in the release search and download straight from GOG
+- A download your client reports as failed is marked as failed, and the monitor doesn't grab that release again for 7 days
 - Post-download handler picks the right platform folder, renames, attaches patches/DLC to the right game
 - Monitoring (Sonarr/Radarr-style): flag a game — or a whole platform — as monitored, and a background sweep searches your indexers on a schedule and can auto-grab the best-scoring release. Clickable monitor markers sit on the library cards and the game detail page; the platform toggle bulk-applies to every game and sets the default for newly scanned ones
+
+**Collections**
+- Group games into collections, from the library or a game's own page. A collection is also what you send to a handheld, see below
+
+**Android handhelds**
+- The **RetroArr Sync** app downloads the games of the collections you assign into your normal emulator folders, to play offline. Pair it with a one-time code under Settings → Devices
+- Checks every download by SHA-256 and goes on where it stopped. Keeps multi-disc games together, never overwrites a file of yours without asking, and never deletes a game
+- Uses internal storage and SD card side by side: a new game goes where more space is free. Finished downloads are moved into place instead of copied
+- Android 8.0 or newer, over HTTPS. The APK is in the [releases](https://github.com/RiDDiX/RetroArr/releases). See [Device Sync](docs/DEVICE_SYNC.md)
 
 **LanCache**
 - Point RetroArr at your [LanCache](https://lancache.net/) under Settings → LanCache; it checks reachability via the cache heartbeat and reconciles your Steam library against it
@@ -187,6 +207,10 @@ Grab the build for your OS from [Releases](https://github.com/RiDDiX/RetroArr/re
 
 Desktop mode uses ports `5002-5005` and stores config in `{AppData}/RetroArr/config`. Photino wraps the same Kestrel server in a native window.
 
+### Android (RetroArr Sync)
+
+The companion app for handhelds, not a server of its own. Install `RetroArr-Sync-<version>-Android.apk` from [Releases](https://github.com/RiDDiX/RetroArr/releases) and follow [Device Sync](docs/DEVICE_SYNC.md). It needs RetroArr on Docker or headless, reachable over HTTPS.
+
 ### Build from source
 
 Needs [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) and [Node.js 20.19+ or 22.12+](https://nodejs.org/).
@@ -287,7 +311,7 @@ docker build -t retroarr:local .                      # Full image
 ```
 src/
 ├── RetroArr.Host         # Kestrel server + Photino desktop wrapper
-├── RetroArr.Api.V3       # REST controllers (33 of them)
+├── RetroArr.Api.V3       # REST controllers
 ├── RetroArr.Core         # Business logic, services, models
 ├── RetroArr.Core.Test    # NUnit tests
 ├── RetroArr.Common       # Shared utilities
@@ -298,19 +322,13 @@ frontend/
 ├── src/pages/            # React pages
 ├── src/components/       # Reusable components
 └── src/i18n/             # Translations (7 languages)
+clients/
+└── android/              # RetroArr Sync, the app for handhelds (Kotlin)
 ```
 
 ## Contributing
 
 Bug, idea, feature request? [Open an issue](https://github.com/RiDDiX/RetroArr/issues). PRs welcome.
-
-## Support
-
-RetroArr is free and open source. If it is useful to you, you can support its development:
-
-[![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsors-db61a2?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/RiDDiX)
-[![PayPal](https://img.shields.io/badge/PayPal-Donate-0070ba?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.me/RiDDiX93)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/riddix)
 
 ## License
 

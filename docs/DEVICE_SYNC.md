@@ -96,6 +96,8 @@ This works on the device's own storage and on memory cards. If the picked folder
 
 An unfinished download stays there and the next sync goes on with it. To delete it, open **Settings → Temporary files** in the app while no sync is running. If a sync broke off while it put a game in place, that game's files stay until the next sync has finished it.
 
+The app calculates the checksum while it downloads. A moved file is not read again from the card afterwards, so the sync does not notice a card that damages files without an error. A copied file is read again.
+
 Uninstalling the app leaves `.retroarr-sync` behind. You can then delete the folder with a file manager that shows hidden files; finished games are not in it.
 
 ## Update and rollback
