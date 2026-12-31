@@ -1,3 +1,9 @@
+## v1.0.252 (2026-12-31)
+
+### Changes
+- feat: move downloads on SD card instead of copying (2610f01)
+- fix(deps): resolve alerts in ws, js-yaml, glob (via rimraf) (e3267eb)
+
 ## v1.0.251 (2026-12-30)
 
 ### Changes
