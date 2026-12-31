@@ -41,8 +41,8 @@ class Publisher(
     private val stop: StopSignal,
     private val onBytes: (Long) -> Unit = {},
 ) {
-    /** Downloads in [keep] are needed again, so they are copied and not moved. */
-    fun publish(server: String, plan: SetPlan, keep: Set<String>) {
+    /** Downloads in [keep] are needed again, so they are copied and not moved. Returns how many were moved. */
+    fun publish(server: String, plan: SetPlan, keep: Set<String>): Int {
         val target = plan.target!!
         val lastUse = plan.writes.associateBy { it.file.sha256!! }
         val writes = plan.writes.map {
@@ -56,6 +56,7 @@ class Publisher(
             journal.phase(publication, Phase.SWAPPING)
             swap(publication, target.tree) { if (it !in read) onBytes(it.size) }
             finish(publication, target.tree)
+            return publication.files.count { it.isMoved }
         } catch (e: StoppedException) {
             giveUp(publication, target.tree)
             throw e

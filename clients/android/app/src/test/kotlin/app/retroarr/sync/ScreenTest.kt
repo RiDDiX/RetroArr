@@ -350,6 +350,27 @@ class ScreenTest {
     }
 
     @Test
+    fun `the storage test adds its result to the diagnosis and gives way to a sync`() {
+        val screen = open(DiagnosisActivity::class.java)
+        graph.settings.setRun(RunState.SCHEDULED)
+        graph.control.start()
+        screen.press("Test storage")
+        assertEquals("Not while a sync is running or waiting.", ShadowToast.getTextOfLatestToast())
+        graph.control.cancel()
+
+        screen.press("Test storage")
+        screen.await("Storage test")
+        screen.press("Copy")
+        val text = device.context.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text
+        assertTrue("$text", Regex("  Base folder \\(unknown\\): 8 KiB: [\\d.]+ MB/s, .*4096 KiB: [\\d.]+ MB/s\n  App folder").containsMatchIn(text))
+
+        screen.press("Test storage")
+        close(screen)
+        // The worker is free again at once.
+        graph.control.alone { assertEquals(emptyList<File>(), device.staged()) }
+    }
+
+    @Test
     @Config(qualifiers = "+de")
     fun `every problem has its words, also in German`() {
         val german = Texts(device.context)

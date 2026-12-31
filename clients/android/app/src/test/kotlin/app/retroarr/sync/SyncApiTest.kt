@@ -1,5 +1,6 @@
 package app.retroarr.sync
 
+import app.retroarr.sync.TestServer.Companion.brokenOff
 import app.retroarr.sync.TestServer.Companion.error
 import app.retroarr.sync.TestServer.Companion.json
 import app.retroarr.sync.net.GameSet
@@ -267,5 +268,43 @@ class SyncApiTest {
         assertEquals(1_000, stop.slept)
         assertThrows(SyncException::class.java) { retries.pause(SyncApi.explain(SSLPeerUnverifiedException("localhost"))) }
         assertEquals(1_000, stop.slept)
+    }
+
+    @Test
+    fun `a file comes in full buffers, also what was left before a failure or a stop`() {
+        val file = TestFile("Game.gb", content("game", 1_000_000))
+        server.games += TestGame(1, "Game", "gb", file)
+        val stop = TestStop()
+        val api = SyncApi(ServerAddress.parse(server.address), server.token, stop)
+        val set = api.games(listOf(1)).single()
+
+        fun load(onCount: (Int) -> Unit = {}): List<Int> {
+            val buffer = ByteArray(300_000)
+            val counts = mutableListOf<Int>()
+            var size = 0
+            fun check(count: Int) {
+                assertTrue(buffer.copyOf(count).contentEquals(file.bytes.copyOfRange(size, size + count)))
+                size += count
+                counts += count
+                onCount(count)
+            }
+            try {
+                api.open(set, set.files.single(), 0).use { it.forEach(buffer, ::check) }
+            } catch (e: SyncException) {
+                assertEquals(Problem.UNREACHABLE, e.problem)
+            } catch (e: StoppedException) {
+                // As wanted.
+            }
+            return counts
+        }
+        assertEquals(listOf(300_000, 300_000, 300_000, 100_000), load())
+
+        server.intercept = { if ("/files/" in it.target) server.file(it, file.bytes).brokenOff() else null }
+        val broken = load()
+        assertEquals(300_000, broken.first())
+        assertTrue("$broken", broken.size > 1 && broken.last() in 1 until 300_000)
+
+        server.intercept = { null }
+        assertEquals(listOf(300_000), load { stop.stop(StopSignal.Reason.PAUSED) })
     }
 }

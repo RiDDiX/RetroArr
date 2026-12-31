@@ -270,20 +270,42 @@ class Download(
     private val stop: StopSignal,
 ) : Closeable {
 
-    /** Hands the bytes to [take] until the answer ends. */
+    /**
+     * Fills [buffer] and hands it to [take] until the answer ends. A read brings only a few KiB, and each
+     * write to a picked folder goes through Android's media service. What came before a failure or a stop is handed
+     * over as well.
+     */
     fun forEach(buffer: ByteArray, take: (Int) -> Unit) = stop.abortable(connection::disconnect) {
-        while (true) {
-            val count = try {
-                stream.read(buffer)
-            } catch (e: IOException) {
+        var filled = 0
+        var since = System.nanoTime()
+        fun hand() {
+            val count = filled
+            filled = 0
+            if (count > 0) take(count)
+            since = System.nanoTime()
+        }
+        try {
+            while (true) {
+                val count = try {
+                    stream.read(buffer, filled, buffer.size - filled)
+                } catch (e: IOException) {
+                    stop.check()
+                    throw SyncApi.explain(e)
+                }
+                if (count < 0) break
+                filled += count
+                // On a slow connection the progress still moves, and a kill costs no more than this.
+                if (filled == buffer.size || System.nanoTime() - since > MAX_WAIT) hand()
                 stop.check()
-                throw SyncApi.explain(e)
             }
-            if (count < 0) break
-            take(count)
-            stop.check()
+        } finally {
+            hand()
         }
     }
 
     override fun close() = connection.disconnect()
+
+    private companion object {
+        const val MAX_WAIT = 1_000_000_000L
+    }
 }

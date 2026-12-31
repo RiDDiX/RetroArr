@@ -25,6 +25,7 @@ class Downloader(
     private val retries: Retries,
     /** SHA-256 of what is there already. Looking for any other file would ask each storage in vain. */
     private val staged: MutableSet<String>,
+    private val timing: Timing = Timing(),
     /** Change of the bytes that are there; negative when a part has to be thrown away. */
     private val onBytes: (Long) -> Unit = {},
 ) {
@@ -35,7 +36,12 @@ class Downloader(
         if (isStaged) staging.checked(sha256)?.let { return it }
         repeat(CHECKSUM_ATTEMPTS) {
             val part = (if (isStaged) staging.part(sha256) else null) ?: staging.newPart(tree, sha256)
-            if (load(set, file, part) == sha256) return staging.complete(part)
+            val loaded = try {
+                load(set, file, part)
+            } finally {
+                timing.enter(null)
+            }
+            if (loaded == sha256) return staging.complete(part)
             onBytes(-file.size)
             part.delete()
         }
@@ -64,12 +70,17 @@ class Downloader(
                 if (restarts > Retries.FEW) throw SyncException(Problem.RANGE_REJECTED, file.path)
                 try {
                     checkNetwork()
+                    timing.enter(Timing.Part.NETWORK)
                     api.open(set, file, size).use { download ->
                         if (download.offset != size) startOver()
                         download.forEach(buffer) { count ->
                             if (size + count > file.size) throw SyncException(Problem.OTHER_VERSION, file.path)
+                            timing.enter(Timing.Part.WRITING)
                             store { output.write(buffer, 0, count) }
+                            timing.wrote(count)
+                            timing.enter(Timing.Part.CHECKSUM)
                             digest.update(buffer, 0, count)
+                            timing.enter(Timing.Part.NETWORK)
                             size += count
                             onBytes(count.toLong())
                             retries.succeeded()
@@ -77,11 +88,13 @@ class Downloader(
                     }
                     if (size < file.size) throw SyncException(Problem.UNREACHABLE)
                 } catch (e: SyncException) {
+                    timing.enter(null)
                     if (e.problem == Problem.RANGE_REJECTED && size > 0) startOver()
                     // The server is there, so waiting long for this one file would only hold up the others.
                     if (e.problem == Problem.FILE_UNAVAILABLE) retries.pause(e, Retries.FEW) else retries.pause(e)
                 }
             }
+            timing.enter(Timing.Part.SYNCING)
             store { output.fd.sync() }
         }
         return digest.digest().hex()
@@ -109,15 +122,15 @@ class Downloader(
         return size
     }
 
-    private fun <T> store(action: () -> T): T = try {
-        action()
-    } catch (e: SyncException) {
-        throw e
-    } catch (e: IOException) {
-        throw SyncException(e.storageLimit() ?: Problem.STORAGE_REFUSED, cause = e)
-    }
-
     private companion object {
         const val CHECKSUM_ATTEMPTS = 2
     }
+}
+
+internal fun <T> store(action: () -> T): T = try {
+    action()
+} catch (e: SyncException) {
+    throw e
+} catch (e: IOException) {
+    throw SyncException(e.storageLimit() ?: Problem.STORAGE_REFUSED, cause = e)
 }

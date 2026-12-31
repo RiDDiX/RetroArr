@@ -119,6 +119,7 @@ class MoveTest {
         assertEquals(listOf(a, b, cue).map { "write .retroarr-${it.sha256}.part" }, changes("write"))
         assertEquals(listOf(a, b, cue).map { "move ${nameOf(it)}" }, changes("move"))
         assertEquals(0, card.reads)
+        assertTrue(device.graph.settings.lastTransfer!!.endsWith("moved 3 of 3 files"))
         // Nothing is visible before all is on the card, and the entry point comes last.
         val names = changes("rename").map { it.substringAfter(" > ") }
         assertEquals(listOf(a, b, cue).map(::nameOf) + listOf("a.bin", "b.bin", "c.cue"), names)

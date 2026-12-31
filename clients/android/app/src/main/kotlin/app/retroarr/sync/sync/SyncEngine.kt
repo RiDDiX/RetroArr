@@ -63,6 +63,7 @@ class SyncEngine(
     private var copied = 0L
     private var copyBytes = 0L
     private val speed = Speed()
+    private val timing = Timing()
 
     fun run() {
         settings.setRun(RunState.RUNNING)
@@ -83,6 +84,9 @@ class SyncEngine(
             interrupted(Problem.NO_SPACE, null)
         } catch (e: SQLiteException) {
             interrupted(Problem.STORAGE_REFUSED, null)
+        } finally {
+            timing.enter(null)
+            timing.text()?.let { settings.lastTransfer = it }
         }
     }
 
@@ -226,7 +230,7 @@ class SyncEngine(
 
         val writes = plan.writes.map { it.file }
         val staged = graph.staging.loaded()
-        val downloader = Downloader(api, graph.staging, stop, ::checkNetwork, retries, HashSet(staged.keys)) {
+        val downloader = Downloader(api, graph.staging, stop, ::checkNetwork, retries, HashSet(staged.keys), timing) {
             loaded += it
             speed.add(it)
             report(Work.LOADING, loaded, loadBytes)
@@ -237,7 +241,7 @@ class SyncEngine(
 
         copyBytes = writes.sumOf { it.size } + (plan.renewed?.file?.size ?: 0)
         report(Work.COPYING, 0, copyBytes)
-        publisher.publish(server, plan, keep)
+        timing.placed(writes.size, publisher.publish(server, plan, keep))
         queue.confirm(setId, null)
         dropStaged(writes, tree)
         return QueueStatus.INSTALLED

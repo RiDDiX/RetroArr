@@ -5,8 +5,12 @@ import android.net.Uri
 import android.os.Build
 import app.retroarr.sync.BuildConfig
 import app.retroarr.sync.Graph
+import app.retroarr.sync.StopSignal
+import app.retroarr.sync.StoppedException
+import app.retroarr.sync.SyncException
 import app.retroarr.sync.files.Tree
 import app.retroarr.sync.net.SyncApi
+import app.retroarr.sync.sync.Benchmark
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -31,6 +35,7 @@ class Diagnosis(private val context: Context, private val graph: Graph) {
             "Chosen: ${view.chosen.size}",
             "Last run: ${settings.runState}, problem: ${settings.runProblem ?: "none"}",
             "Results: " + counts(queue.map { it.problem ?: it.status }),
+            "Last transfer: ${settings.lastTransfer ?: "none"}",
             "Network: ${graph.networks.problem(anyNetwork = false) ?: "Wi-Fi or Ethernet"}, any allowed: ${yes(settings.anyNetwork)}",
             "BIOS files: ${yes(settings.syncBios)}",
             "Base folder: " + (settings.baseTree?.let(::folder) ?: "none"),
@@ -47,6 +52,25 @@ class Diagnosis(private val context: Context, private val graph: Graph) {
             "  ${time(error.at)} ${error.problem}" + detail?.let { " ($it)" }.orEmpty()
         }
         return lines.joinToString("\n")
+    }
+
+    /** Measures the storages downloads go to, one after the other. Null when [stop] ended it. */
+    fun storageTest(stop: StopSignal): String? = try {
+        val targets = graph.targets()
+        val trees = listOf("Base folder" to settings.baseTree, "Second folder" to settings.secondTree)
+            .mapNotNull { (name, uri) -> uri?.let { "$name (${graph.volumes.of(it)?.kind ?: "unknown"})" to targets.tree(it) } }
+        val results = (trees + ("App folder (${graph.volumes.all().first().kind})" to null)).map { (name, tree) ->
+            val speeds = try {
+                Benchmark(graph.staging, stop).run(tree).entries
+                    .joinToString { (block, speed) -> String.format(Locale.US, "%d KiB: %.1f MB/s", block shr 10, speed / 1e6) }
+            } catch (e: SyncException) {
+                "${e.problem}"
+            }
+            "  $name: $speeds"
+        }
+        (listOf("Storage test, written and synced:") + results).joinToString("\n")
+    } catch (e: StoppedException) {
+        null
     }
 
     private fun folder(tree: Uri) = "${tree.authority}, volume ${graph.volumes.of(tree)?.kind ?: "unknown"}, " +

@@ -11,6 +11,7 @@ import app.retroarr.sync.StopSignal
 import app.retroarr.sync.StopSignal.Reason
 import app.retroarr.sync.store.RunState
 import app.retroarr.sync.sync.SyncEngine
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
 /** Starts, pauses and ends runs. There is one at a time, and it goes on without the screens. For the main thread. */
@@ -133,6 +134,9 @@ class SyncControl(private val context: Context, private val graph: Graph) {
             // The storage of the app is full, for example. The next start tries again.
         }
     }
+
+    /** Waits for [work], which no sync disturbs: one that starts meanwhile comes after it. */
+    fun <T> alone(work: () -> T): T = worker.submit(Callable { runCatching(work) }).get().getOrThrow()
 
     private fun isPending() =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && SyncJobService.isPending(context)

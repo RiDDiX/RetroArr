@@ -65,6 +65,11 @@ class Settings(context: Context) {
         putString("runDetail", detail)
     }
 
+    /** Where the time of the last run that loaded something went, for the diagnosis. */
+    var lastTransfer: String?
+        get() = values.getString("lastTransfer", null)
+        set(value) = put { putString("lastTransfer", value) }
+
     private fun problem(name: String) = Problem.entries.find { it.name == values.getString(name, null) }
 
     // commit() because the process can be gone right after the call.

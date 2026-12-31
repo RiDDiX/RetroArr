@@ -100,6 +100,12 @@ The app calculates the checksum while it downloads. A moved file is not read aga
 
 Uninstalling the app leaves `.retroarr-sync` behind. You can then delete the folder with a file manager that shows hidden files; finished games are not in it.
 
+## Slow downloads
+
+**Settings → Diagnosis** in the app shows where the time of the last sync went: waiting for the network, writing, the final sync to the storage and the checksum. It also shows how many files were moved into place and how many had to be copied.
+
+**Test storage** on the same screen measures the picked folders and the app's own folder with several write sizes. It writes 512 MB to each, which takes about a minute at 10 MB/s, and deletes it again. It doesn't run during a sync. If the card is about as fast in this test as in a sync, the card is the limit.
+
 ## Update and rollback
 
 An update adds four tables to the database: `SyncDevices`, `SyncDeviceCollections`, `SyncDeviceBiosFiles` and `SyncFileHashes`. No existing table changes. An older RetroArr ignores them, so going back needs only the older image. To remove them as well, delete the tables in the reverse order.

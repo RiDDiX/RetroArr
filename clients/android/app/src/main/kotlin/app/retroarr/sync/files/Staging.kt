@@ -66,9 +66,17 @@ class Staging(private val volumes: Volumes, private val resolver: ContentResolve
                 return Download.OfDoc(tree, folder, tree.createFile(folder, Download.PREFIX + sha256 + Download.PART))
             }
         }
-        val folder = volumes.staging(tree.uri).staging.also { it.mkdirs() }
-        return Download.OfFile(File(folder, sha256 + Download.PART))
+        return ownPart(volumes.staging(tree.uri), sha256)
     }
+
+    /** An empty file where a download for [tree] would go, or in the app's own folder. A sync removes a forgotten one. */
+    fun newTest(tree: Tree?): Download =
+        if (tree != null) newPart(tree, TEST) else ownPart(volumes.all().first(), TEST)
+
+    fun dropTest() = drop(setOf(TEST))
+
+    private fun ownPart(volume: Volume, sha256: String) =
+        Download.OfFile(File(volume.staging.also { it.mkdirs() }, sha256 + Download.PART))
 
     fun complete(part: Download): Download =
         part.complete().also { if (it is Download.OfDoc) verified[it.sha256] = it.doc.modified }
@@ -181,6 +189,7 @@ class Staging(private val volumes: Volumes, private val resolver: ContentResolve
 
     companion object {
         const val FOLDER = ".retroarr-sync"
+        private val TEST = "0".repeat(64)
         private val NAME = Regex("""\.retroarr-[0-9a-f]{64}\.(part|new)""")
 
         /** Others may hand out a pipe, which can't go on where a download stopped. Their ids need not be paths either. */

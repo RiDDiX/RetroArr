@@ -8,6 +8,7 @@ import app.retroarr.sync.files.Tree
 import app.retroarr.sync.files.Volumes
 import app.retroarr.sync.store.PlatformFolder
 import app.retroarr.sync.store.QueueStatus.INSTALLED
+import app.retroarr.sync.sync.Benchmark
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -204,5 +205,28 @@ class StagingTest {
         assertEquals(5_000, staging.checked(sha256)!!.size)
         staging.keepOnly(emptySet())
         assertFalse(folder.exists())
+    }
+
+    @Test
+    fun `measuring a storage leaves nothing behind`() {
+        load(tree())
+        val before = device.staged()
+        val sizes = setOf(8 shl 10, 256 shl 10, 1 shl 20, 4 shl 20)
+        for (tree in listOf(tree(), null)) {
+            val speeds = Benchmark(staging, StopSignal(), size = 5_000_000).run(tree)
+            assertEquals(sizes, speeds.keys)
+            assertTrue(speeds.values.all { it > 0 })
+            assertEquals(before, device.staged())
+        }
+        assertEquals(8, card.changes.count { it == "write .retroarr-${"0".repeat(64)}.part" })
+
+        // What a killed app leaves is no obstacle, and neither a stop nor a full card leaves more.
+        staging.newTest(tree())
+        val stop = StopSignal().also { it.stop(StopSignal.Reason.CANCELLED) }
+        assertThrows(StoppedException::class.java) { Benchmark(staging, stop).run(tree()) }
+        assertEquals(before, device.staged())
+        card.full = true
+        assertEquals(Problem.NO_SPACE, problem { Benchmark(staging, StopSignal()).run(tree()) })
+        assertEquals(before, device.staged())
     }
 }
