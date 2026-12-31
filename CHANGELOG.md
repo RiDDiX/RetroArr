@@ -1,3 +1,9 @@
+## v1.0.253 (2026-12-31)
+
+### Changes
+- feat: write downloads in full buffers, add storage test (3b1bb74)
+- docs: move support up, add Android Sync and new features [skip ci] (9b98233)
+
 ## v1.0.252 (2026-12-31)
 
 ### Changes
