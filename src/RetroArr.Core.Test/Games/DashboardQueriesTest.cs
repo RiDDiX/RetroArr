@@ -249,6 +249,74 @@ namespace RetroArr.Core.Test.Games
             }
         }
 
+        // The import read the games alone: collections, tags and reviews were in the file and lost. Games come back with
+        // other ids, or are in the library already because a scan found them first.
+        [TestCase(DatabaseType.SQLite, null)]
+        [TestCase(DatabaseType.PostgreSQL, "RETROARR_TEST_PG")]
+        [TestCase(DatabaseType.MariaDB, "RETROARR_TEST_MARIADB")]
+        public async Task ExportImport_RestoresCollectionsTagsAndReviews(DatabaseType type, string? variable)
+        {
+            var options = Database(type, variable);
+            var played = new DateTime(2025, 5, 1, 20, 0, 0, DateTimeKind.Utc);
+            string json;
+            using (var ctx = new RetroArrDbContext(options))
+            {
+                Game a = new() { Title = "A", PlatformId = Nes }, b = new() { Title = "B", PlatformId = Nes }, c = new() { Title = "C", PlatformId = Snes };
+                ctx.AddRange(
+                    new Collection { Name = "Picks", Description = "Best", Icon = "star", Color = "#ffffff", SortOrder = 4, CollectionGames = {
+                        new CollectionGame { Game = a, SortOrder = 2 }, new CollectionGame { Game = b, SortOrder = 0 }, new CollectionGame { Game = c, SortOrder = 1 } } },
+                    new Collection { Name = "Picks", IsSmartCollection = true, SmartRules = "{\"genre\":\"RPG\"}" },
+                    new Tag { Name = "Favs", Color = "#123456", Icon = "heart", GameTags = { new GameTag { Game = a }, new GameTag { Game = b } } },
+                    new GameReview { Game = a, UserRating = 90, Notes = "great", IsFavorite = true, CompletionStatus = CompletionStatus.Completed, PlaytimeMinutes = 75, CompletedAt = played },
+                    new GameReview { Game = b, UserRating = 10 });
+                await ctx.SaveChangesAsync();
+                json = await LibraryImportTest.Export(ctx);
+            }
+
+            // Another install: B was scanned in, has a review of its own and a tag of that name
+            using (var ctx = new RetroArrDbContext(options))
+            {
+                ctx.RemoveRange(ctx.Games);
+                ctx.RemoveRange(ctx.Collections);
+                ctx.RemoveRange(ctx.Tags);
+                await ctx.SaveChangesAsync();
+                ctx.ChangeTracker.Clear();
+                var b = new Game { Title = "B", PlatformId = Nes };
+                ctx.AddRange(new GameReview { Game = b, UserRating = 50 }, new Tag { Name = "favs", Color = "#abcdef", GameTags = { new GameTag { Game = b } } });
+                await ctx.SaveChangesAsync();
+            }
+
+            // The second run finds everything in place
+            foreach (var message in new[] { "2 games imported, 1 skipped (already in the library or unknown platform), 2 collections, 1 tags and 1 reviews restored",
+                "0 games imported, 3 skipped (already in the library or unknown platform), 2 collections, 1 tags and 0 reviews restored" })
+            {
+                using (var ctx = new RetroArrDbContext(options))
+                {
+                    var result = (ObjectResult)await LibraryImportTest.Controller(ctx, json).ImportLibrary();
+                    Assert.That(JObject.FromObject(result.Value!)["message"]!.ToString(), Does.Contain(message));
+                }
+
+                using var check = new RetroArrDbContext(options);
+                var collections = await check.Collections.Include(c => c.CollectionGames).ThenInclude(cg => cg.Game).OrderByDescending(c => c.SortOrder).ToListAsync();
+                Assert.That(collections.Select(c => (c.Name, c.Description, c.Icon, c.Color, c.SortOrder, c.IsSmartCollection, c.SmartRules)), Is.EqualTo(new[]
+                {
+                    ("Picks", "Best", "star", "#ffffff", 4, false, (string?)null),
+                    ("Picks", null, null, null, 0, true, "{\"genre\":\"RPG\"}")
+                }));
+                Assert.That(collections[0].CollectionGames.OrderBy(cg => cg.SortOrder).Select(cg => cg.Game!.Title), Is.EqualTo(new[] { "B", "C", "A" }));
+                Assert.That(collections[1].CollectionGames, Is.Empty);
+                var tag = await check.Tags.Include(t => t.GameTags).ThenInclude(gt => gt.Game).SingleAsync();
+                Assert.That((tag.Name, tag.Color), Is.EqualTo(("favs", "#abcdef")));
+                Assert.That(tag.GameTags.Select(gt => gt.Game!.Title), Is.EquivalentTo(new[] { "A", "B" }));
+                var reviews = await check.GameReviews.Include(r => r.Game).OrderBy(r => r.Game!.Title).ToListAsync();
+                Assert.That(reviews.Select(r => (r.Game!.Title, r.UserRating, r.Notes, r.IsFavorite, r.CompletionStatus, r.PlaytimeMinutes, r.CompletedAt)), Is.EqualTo(new[]
+                {
+                    ("A", (int?)90, (string?)"great", true, CompletionStatus.Completed, (int?)75, (DateTime?)played),
+                    ("B", 50, null, false, CompletionStatus.NotPlayed, null, null)
+                }));
+            }
+        }
+
         [TestCase(DatabaseType.SQLite, null)]
         [TestCase(DatabaseType.PostgreSQL, "RETROARR_TEST_PG")]
         [TestCase(DatabaseType.MariaDB, "RETROARR_TEST_MARIADB")]

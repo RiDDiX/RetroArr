@@ -207,7 +207,23 @@ namespace RetroArr.Api.V3.Dashboard
         private sealed class ImportFile
         {
             public List<Game?>? Games { get; set; }
+            public List<ImportCollection?>? Collections { get; set; }
+            public List<ImportTag?>? Tags { get; set; }
+            public List<GameReview?>? Reviews { get; set; }
         }
+
+        private sealed class ImportCollection : Collection
+        {
+            public List<int>? GameIds { get; set; }
+        }
+
+        private sealed class ImportTag : Tag
+        {
+            public List<int>? GameIds { get; set; }
+        }
+
+        // The library's game a game of the file is: one that is there already by its id, one being imported as its new row
+        private sealed record ImportTarget(int Id, Game? New);
 
         // Games are streamed to the response: the whole library as one string ran out of memory
         [HttpGet("export")]
@@ -218,30 +234,23 @@ namespace RetroArr.Api.V3.Dashboard
                 c.Id,
                 c.Name,
                 c.Description,
+                c.Icon,
+                c.Color,
+                c.SortOrder,
+                c.IsSmartCollection,
+                c.SmartRules,
                 CoverUrl = ScreenScraperClient.WithoutLogin(c.CoverUrl),
-                GameIds = c.CollectionGames.Select(cg => cg.GameId).ToList()
+                GameIds = c.CollectionGames.OrderBy(cg => cg.SortOrder).Select(cg => cg.GameId).ToList()
             }).ToListAsync();
             var tags = await _context.Tags.AsNoTracking().Select(t => new
             {
                 t.Id,
                 t.Name,
                 t.Color,
+                t.Icon,
                 GameIds = t.GameTags.Select(gt => gt.GameId).ToList()
             }).ToListAsync();
-            var reviews = await _context.GameReviews.AsNoTracking().Select(r => new
-            {
-                r.Id,
-                r.GameId,
-                r.UserRating,
-                r.Notes,
-                r.IsFavorite,
-                r.IsWishlisted,
-                r.CompletionStatus,
-                r.StartedAt,
-                r.CompletedAt,
-                r.CreatedAt,
-                r.UpdatedAt
-            }).ToListAsync();
+            var reviews = await _context.GameReviews.AsNoTracking().ToListAsync();
 
             var exportData = new
             {
@@ -322,9 +331,17 @@ namespace RetroArr.Api.V3.Dashboard
 
                 // Same keys as the unique indexes, so a game on two platforms or in two regions comes back twice
                 var platformIds = (await _context.Platforms.Select(p => p.Id).ToListAsync()).ToHashSet();
-                var existing = await _context.Games.Select(g => new { g.Title, g.PlatformId, g.Region, g.IgdbId }).ToListAsync();
-                var titles = existing.Select(g => (g.Title, g.PlatformId, g.Region ?? string.Empty)).ToHashSet();
-                var igdbIds = existing.Where(g => g.IgdbId != null).Select(g => (g.IgdbId!.Value, g.PlatformId)).ToHashSet();
+                var existing = await _context.Games.Select(g => new { g.Id, g.Title, g.PlatformId, g.Region, g.IgdbId }).ToListAsync();
+                var titles = new Dictionary<(string, int, string), ImportTarget>();
+                var igdbIds = new Dictionary<(int, int), ImportTarget>();
+                foreach (var g in existing)
+                {
+                    var row = new ImportTarget(g.Id, null);
+                    titles.TryAdd((g.Title, g.PlatformId, g.Region ?? string.Empty), row);
+                    if (g.IgdbId is int id) igdbIds.TryAdd((id, g.PlatformId), row);
+                }
+                // By the id in the file, which its collections, tags and reviews name
+                var targets = new Dictionary<int, ImportTarget>();
 
                 // The export writes Game's own property names
                 foreach (var game in file.Games)
@@ -337,13 +354,15 @@ namespace RetroArr.Api.V3.Dashboard
 
                     game.Region ??= string.Empty;
                     var key = (game.Title, game.PlatformId, game.Region);
-                    if (titles.Contains(key) || (game.IgdbId is int igdbId && igdbIds.Contains((igdbId, game.PlatformId))))
+                    if (titles.TryGetValue(key, out var known) || (game.IgdbId is int igdbId && igdbIds.TryGetValue((igdbId, game.PlatformId), out known)))
                     {
+                        targets[game.Id] = known;
                         skippedCount++;
                         continue;
                     }
-                    titles.Add(key);
-                    if (game.IgdbId is int newIgdbId) igdbIds.Add((newIgdbId, game.PlatformId));
+                    var target = targets[game.Id] = new ImportTarget(0, game);
+                    titles.Add(key, target);
+                    if (game.IgdbId is int newIgdbId) igdbIds.Add((newIgdbId, game.PlatformId), target);
 
                     // Row ids, files and the folder belong to the install the export came from
                     game.Id = 0;
@@ -358,19 +377,104 @@ namespace RetroArr.Api.V3.Dashboard
                     importedCount++;
                 }
 
+                await ImportCollections(file.Collections, targets);
+                await ImportTags(file.Tags, targets);
+                var reviewCount = await ImportReviews(file.Reviews, targets);
+
                 await _context.SaveChangesAsync();
                 if (_gameRepository is RetroArr.Core.Cache.CachedGameRepository cached) await cached.InvalidateAllGameCaches();
 
                 return Ok(new
                 {
                     success = true,
-                    message = $"Import completed: {importedCount} games imported, {skippedCount} skipped (already in the library or unknown platform)"
+                    message = $"Import completed: {importedCount} games imported, {skippedCount} skipped (already in the library or unknown platform), "
+                        + $"{file.Collections?.Count ?? 0} collections, {file.Tags?.Count ?? 0} tags and {reviewCount} reviews restored"
                 });
             }
             catch (Exception ex)
             {
                 return BadRequest(new { success = false, message = $"Import failed: {ex.Message}" });
             }
+        }
+
+        // A collection or tag the library has under the same name keeps its settings and only gains games
+        private async Task ImportCollections(List<ImportCollection?>? collections, Dictionary<int, ImportTarget> targets)
+        {
+            if (collections == null) return;
+            var existing = await _context.Collections.Include(c => c.CollectionGames).ToListAsync();
+            foreach (var item in collections)
+            {
+                if (string.IsNullOrEmpty(item?.Name)) continue;
+                var collection = existing.FirstOrDefault(c => c.Name == item.Name);
+                // Names may repeat: the next one of that name is another collection
+                if (collection != null) existing.Remove(collection);
+                else
+                {
+                    collection = new Collection
+                    {
+                        Name = item.Name,
+                        Description = item.Description,
+                        Icon = item.Icon,
+                        Color = item.Color,
+                        CoverUrl = item.CoverUrl,
+                        SortOrder = item.SortOrder,
+                        IsSmartCollection = item.IsSmartCollection,
+                        SmartRules = item.SmartRules
+                    };
+                    _context.Collections.Add(collection);
+                }
+
+                var order = collection.CollectionGames.Select(cg => cg.SortOrder).DefaultIfEmpty(-1).Max();
+                foreach (var game in NewLinks(item.GameIds, targets, collection.CollectionGames.Select(cg => new ImportTarget(cg.GameId, cg.Game))))
+                    collection.CollectionGames.Add(new CollectionGame { GameId = game.Id, Game = game.New, SortOrder = ++order });
+            }
+        }
+
+        private async Task ImportTags(List<ImportTag?>? tags, Dictionary<int, ImportTarget> targets)
+        {
+            if (tags == null) return;
+            var existing = await _context.Tags.Include(t => t.GameTags).ToListAsync();
+            foreach (var item in tags)
+            {
+                if (string.IsNullOrEmpty(item?.Name)) continue;
+                // The exact name first. "rpg" beside "RPG" goes into it, as MariaDB's unique index ignores case.
+                var tag = existing.FirstOrDefault(t => t.Name == item.Name)
+                    ?? existing.FirstOrDefault(t => t.Name.Equals(item.Name, StringComparison.OrdinalIgnoreCase));
+                if (tag == null)
+                {
+                    tag = new Tag { Name = item.Name, Color = item.Color, Icon = item.Icon };
+                    _context.Tags.Add(tag);
+                    existing.Add(tag);
+                }
+
+                foreach (var game in NewLinks(item.GameIds, targets, tag.GameTags.Select(gt => new ImportTarget(gt.GameId, gt.Game))))
+                    tag.GameTags.Add(new GameTag { GameId = game.Id, Game = game.New });
+            }
+        }
+
+        // One review per game: the library's own stays
+        private async Task<int> ImportReviews(List<GameReview?>? reviews, Dictionary<int, ImportTarget> targets)
+        {
+            if (reviews == null) return 0;
+            var reviewed = (await _context.GameReviews.Select(r => r.GameId).ToListAsync()).Select(id => new ImportTarget(id, null)).ToHashSet();
+            var count = 0;
+            foreach (var review in reviews)
+            {
+                if (review == null || !targets.TryGetValue(review.GameId, out var game) || !reviewed.Add(game)) continue;
+                review.Id = 0;
+                review.GameId = game.Id;
+                review.Game = game.New;
+                _context.GameReviews.Add(review);
+                count++;
+            }
+            return count;
+        }
+
+        // The games of the file's list that are not linked yet, each once: two games of the file can be one of the library
+        private static List<ImportTarget> NewLinks(List<int>? gameIds, Dictionary<int, ImportTarget> targets, IEnumerable<ImportTarget> linked)
+        {
+            var seen = linked.ToHashSet();
+            return (gameIds ?? new()).Where(targets.ContainsKey).Select(id => targets[id]).Where(seen.Add).ToList();
         }
 
         [HttpGet("activity")]

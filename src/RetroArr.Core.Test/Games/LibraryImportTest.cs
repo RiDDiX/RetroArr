@@ -63,11 +63,7 @@ namespace RetroArr.Core.Test.Games
             string json;
             using (var ctx = new RetroArrDbContext(options))
             {
-                var controller = Controller(ctx);
-                var body = new MemoryStream();
-                controller.HttpContext.Response.Body = body;
-                await controller.ExportLibrary();
-                json = Encoding.UTF8.GetString(body.ToArray());
+                json = await Export(ctx);
                 Assert.That(json, Does.Not.Contain("sspassword"));
                 var export = JObject.Parse(json);
                 var firstId = ctx.Games.Min(g => g.Id);
@@ -110,6 +106,35 @@ namespace RetroArr.Core.Test.Games
                 Assert.That(JObject.FromObject(again.Value!)["message"]!.ToString(), Does.Contain("0 games imported, 3 skipped"));
                 Assert.That(ctx.Games.Count(), Is.EqualTo(3));
             }
+        }
+
+        // An export from before names no icon, order or playtime, and a list may name games that are not in the file
+        [Test]
+        public async Task Import_OldOrBrokenExport_TakesWhatItNames()
+        {
+            using var connection = new SqliteConnection("DataSource=:memory:");
+            connection.Open();
+            var options = new DbContextOptionsBuilder<RetroArrDbContext>().UseSqlite(connection).Options;
+            using (var ctx = new RetroArrDbContext(options))
+            {
+                ctx.Database.EnsureCreated();
+                ctx.Platforms.Add(new Platform { Id = Nes, Name = "NES", Slug = "nes", FolderName = "nes" });
+                ctx.SaveChanges();
+                var result = await Controller(ctx, """
+                    {"games":[{"id":7,"title":"A","platformId":40},{"id":8,"title":"A","platformId":40},{"id":9,"title":"X","platformId":-5}],
+                     "collections":[null,{"id":1,"name":"Picks","gameIds":[7,8,9,99]},{"name":""},{"name":"Empty"}],
+                     "tags":[{"name":"RPG","color":"#111111","gameIds":[7]},{"name":"rpg","color":"#222222","gameIds":[8]}],
+                     "reviews":[{"id":3,"gameId":7,"userRating":80},{"id":4,"gameId":8,"userRating":70},{"id":5,"gameId":99,"userRating":60}]}
+                    """).ImportLibrary();
+                Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            }
+
+            using var check = new RetroArrDbContext(options);
+            var game = check.Games.Single();
+            Assert.That(check.Collections.Include(c => c.CollectionGames).OrderBy(c => c.Id).ToList().Select(c => (c.Name, c.CollectionGames.Count)), Is.EqualTo(new[] { ("Picks", 1), ("Empty", 0) }));
+            Assert.That(check.Tags.Single().Name, Is.EqualTo("RPG"));
+            Assert.That(check.GameTags.Single().GameId, Is.EqualTo(game.Id));
+            Assert.That((check.GameReviews.Single().GameId, check.GameReviews.Single().UserRating), Is.EqualTo((game.Id, (int?)80)));
         }
 
         // Kestrel's 30 MB default answered a large library's export with 413
@@ -173,7 +198,16 @@ namespace RetroArr.Core.Test.Games
             Assert.That(gameQueries, Is.EqualTo(3));
         }
 
-        private static DashboardController Controller(RetroArrDbContext ctx, string? body = null, IGameRepository? games = null)
+        internal static async Task<string> Export(RetroArrDbContext ctx)
+        {
+            var controller = Controller(ctx);
+            var body = new MemoryStream();
+            controller.HttpContext.Response.Body = body;
+            await controller.ExportLibrary();
+            return Encoding.UTF8.GetString(body.ToArray());
+        }
+
+        internal static DashboardController Controller(RetroArrDbContext ctx, string? body = null, IGameRepository? games = null)
         {
             var http = new DefaultHttpContext();
             if (body != null) http.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
