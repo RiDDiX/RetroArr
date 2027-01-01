@@ -1,3 +1,8 @@
+## v1.0.255 (2027-01-01)
+
+### Changes
+- feat: add library sort and move misplaced Switch updates/DLC to game folders (0c5c20f)
+
 ## v1.0.254 (2026-12-31)
 
 ### Changes
