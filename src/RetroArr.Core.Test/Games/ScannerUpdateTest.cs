@@ -737,6 +737,26 @@ namespace RetroArr.Core.Test.Games
             Assert.That(Rows().Any(g => g.Id == 1), Is.EqualTo(!orphan));
         }
 
+        // ps3/shortcuts was one game of that name, matched to whatever IGDB had for it: each shortcut is its own, and
+        // one to a game in the library adds nothing. The old entry stays until the user deletes it.
+        [Test]
+        public async Task ShortcutsFolder_HoldsGames()
+        {
+            var shortcuts = Folder("ps3", "shortcuts");
+            var flower = Put(shortcuts, "Flower.lnk");
+            var journey = Put(shortcuts, "Journey.lnk");
+            Put(shortcuts, "Uncharted.lnk");
+            var uncharted = Folder("ps3", "Uncharted.ps3");
+            Put(uncharted, "PS3_GAME/USRDIR/EBOOT.BIN");
+            await Seed(new Game { Id = 1, Title = "Bluey Shortcut Running Game", PlatformId = Ps3, Path = shortcuts, Status = GameStatus.Downloaded },
+                new Game { Id = 2, Title = "Uncharted", PlatformId = Ps3, Path = uncharted, Status = GameStatus.Downloaded });
+
+            await Scanner(new FakeIgdb()).ScanAsync();
+            await Scanner(new FakeIgdb()).ScanAsync();
+
+            Assert.That(Rows().Select(g => g.Path), Is.EquivalentTo(new[] { shortcuts, flower, journey, uncharted }));
+        }
+
         // ---- Separate games are still found ----
 
         [Test]

@@ -422,7 +422,7 @@ namespace RetroArr.Core.Games
 
         private static readonly HashSet<string> _containerNames = new(StringComparer.OrdinalIgnoreCase)
         {
-            "common", "steamapps", "games", "juegos", "roms", "emulators", "others", "downloads", "library", "biblioteca", "collection"
+            "common", "steamapps", "games", "juegos", "roms", "emulators", "others", "downloads", "library", "biblioteca", "collection", "shortcuts"
         };
 
         internal static bool IsContainer(string folder) => _containerNames.Contains(folder);
@@ -842,6 +842,7 @@ namespace RetroArr.Core.Games
                     || name.StartsWith("downloaded_", StringComparison.OrdinalIgnoreCase) || name.Equals("media", StringComparison.OrdinalIgnoreCase);
             if (IsBios(name)) return true;
             var ext = Path.GetExtension(name);
+            if (ext.Equals(".md", StringComparison.OrdinalIgnoreCase) && _filenameBlacklist.Contains(name)) return true;
             return _globalBlacklist.Contains(ext)
                 && ResolveRuleForPlatform(platform, _platformRules["default"]).Extensions?.Contains(ext, StringComparer.OrdinalIgnoreCase) != true;
         }

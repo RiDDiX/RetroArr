@@ -201,6 +201,9 @@ namespace RetroArr.Core.Games
                 // Sorted within the root it lies in; a game outside every root stays where it is
                 var gameRoot = MediaScannerService.RootOf(game.Path, roots);
                 if (gameRoot.Length == 0) continue;
+                // A library that is the platform folder itself (/media/ps3) has its games right below it
+                if (platform.MatchesFolderName(Path.GetFileName(gameRoot)) && !platform.MatchesFolderName(ExtractPlatformFolder(game.Path, gameRoot)))
+                    gameRoot = Path.GetDirectoryName(gameRoot)!;
                 expectedPath = ComputeExpectedGamePath(settings, gameRoot, platform, game, byTitle);
 
                 var currentPath = NormalizePath(game.Path);
@@ -228,6 +231,10 @@ namespace RetroArr.Core.Games
                     });
                     continue;
                 }
+
+                // Entries of older versions: a README, images/ or the folder of shortcuts is never moved or renamed
+                if (MediaScannerService.IsNoGame(currentPath, !isFileMode, platform)
+                    || Path.GetFileName(currentPath).Equals("shortcuts", StringComparison.OrdinalIgnoreCase)) continue;
 
                 // For file-mode games (single ROM files), the expected path keeps
                 // the original filename - ROM names carry region/revision metadata

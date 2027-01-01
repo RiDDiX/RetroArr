@@ -1000,6 +1000,46 @@ namespace RetroArr.Core.Test.Games
             Assert.That(StoredPaths(1), Is.EqualTo(new[] { "Patches/Bayonetta 2 Update v1.2.0.nsp" }));
         }
 
+        // Entries of older versions: no proposal renames ps3/images to "Image" or moves a README into megadrive/.
+        // A library that is the platform folder itself has its games in place, too.
+        [TestCase("")]
+        [TestCase("ps3")]
+        public async Task Scan_ReadmeAndSideFolders_AreNeverMoved(string root)
+        {
+            var media = _lib;
+            _lib = Directory.CreateDirectory(Path.Combine(media, root)).FullName;
+            var resort = await Resort(SideEntries(media));
+
+            var issues = await resort.ScanAsync();
+
+            Assert.That(issues.Select(i => i.GameId), Is.EquivalentTo(root == "" ? new int?[] { 4, 8 } : new int?[] { 8 }));
+            Assert.That(issues.Single(i => i.GameId == 8).ExpectedPath, Is.EqualTo(Path.Combine(media, "ps3", "Uncharted 2")));
+        }
+
+        private static Game[] SideEntries(string lib)
+        {
+            var readme = Put(lib, "pygame/retrotrivia/README.md");
+            Put(lib, "ps3/images/Uncharted-image.png");
+            Put(lib, "ps3/manuals/Uncharted-manual.pdf");
+            Put(lib, "ps3/shortcuts/Flower.lnk");
+            Put(lib, "ps3/Uncharted/PS3_GAME/USRDIR/EBOOT.BIN");
+            Put(lib, "ps3/UC2/PS3_GAME/USRDIR/EBOOT.BIN");
+            var typo = Put(lib, "megadrve/Sonic.md");
+            Put(lib, "megadrive/README.md");
+            int Id(string folder) => PlatformDefinitions.AllPlatforms.First(p => p.MatchesFolderName(folder)).Id;
+            return new[]
+            {
+                new Game { Id = 1, Title = "README", PlatformId = Id("megadrive"), Path = readme },
+                new Game { Id = 2, Title = "Image", PlatformId = Id("ps3"), Path = Path.Combine(lib, "ps3", "images") },
+                new Game { Id = 3, Title = "Manual", PlatformId = Id("ps3"), Path = Path.Combine(lib, "ps3", "manuals") },
+                new Game { Id = 5, Title = "Bluey Shortcut Running Game", PlatformId = Id("ps3"), Path = Path.Combine(lib, "ps3", "shortcuts") },
+                new Game { Id = 6, Title = "Flower", PlatformId = Id("ps3"), Path = Path.Combine(lib, "ps3", "shortcuts", "Flower.lnk") },
+                new Game { Id = 7, Title = "Uncharted", PlatformId = Id("ps3"), Path = Path.Combine(lib, "ps3", "Uncharted") },
+                new Game { Id = 8, Title = "Uncharted 2", PlatformId = Id("ps3"), Path = Path.Combine(lib, "ps3", "UC2") },
+                new Game { Id = 4, Title = "Sonic", PlatformId = Id("megadrive"), Path = typo }
+            };
+        }
+
         [Test]
         public async Task Scan_VitaContainerFolder_KeepsTheContainerSuffix()
         {
