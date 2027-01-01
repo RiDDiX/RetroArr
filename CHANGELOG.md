@@ -1,3 +1,8 @@
+## v1.0.257 (2027-01-01)
+
+### Changes
+- fix: restore collections, tags and reviews on library import (beeeb3a)
+
 ## v1.0.256 (2027-01-01)
 
 ### Changes
