@@ -68,6 +68,7 @@ namespace RetroArr.Core.Games
         public int Id { get; set; }
         public string Title { get; set; } = string.Empty;
         public int PlatformId { get; set; }
+        public int? IgdbId { get; set; }
         // No IGDB id or no description
         public bool Incomplete { get; set; }
         public string? MetadataSource { get; set; }

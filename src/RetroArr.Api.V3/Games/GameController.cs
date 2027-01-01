@@ -379,6 +379,16 @@ namespace RetroArr.Api.V3.Games
                 if (!string.IsNullOrEmpty(gameUpdate.ExecutablePath)) g.ExecutablePath = gameUpdate.ExecutablePath;
             };
 
+            // A match picked by hand counts as confirmed: no scan or rescan replaces it
+            void Confirm(Game g, string source)
+            {
+                g.MetadataSource = source;
+                g.MetadataConfirmedByUser = true;
+                g.MetadataConfirmedAt = System.DateTime.UtcNow;
+                g.NeedsMetadataReview = false;
+            }
+            if (gameUpdate.IgdbId > 0) apply += g => Confirm(g, "IGDB");
+
             // If IGDB ID changed, fetch fresh metadata from IGDB
             if (igdbIdChanged)
             {
@@ -427,9 +437,7 @@ namespace RetroArr.Api.V3.Games
                         if (gameUpdate.Images.Screenshots != null && gameUpdate.Images.Screenshots.Count > 0)
                             g.Images.Screenshots = gameUpdate.Images.Screenshots;
                     }
-                    g.MetadataConfirmedByUser = true;
-                    g.MetadataConfirmedAt = System.DateTime.UtcNow;
-                    g.NeedsMetadataReview = false;
+                    Confirm(g, "ScreenScraper");
                 };
                 _logger.Info($"[Game] Applied ScreenScraper metadata for game {id}: {gameUpdate.Title}");
             }

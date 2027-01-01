@@ -110,6 +110,7 @@ namespace RetroArr.Core.Games
                     Id = g.Id,
                     Title = g.Title,
                     PlatformId = g.PlatformId,
+                    IgdbId = g.IgdbId,
                     Incomplete = g.IgdbId == null || g.Overview == null || g.Overview.Length == 0,
                     MetadataSource = g.MetadataSource,
                     MetadataConfirmedByUser = g.MetadataConfirmedByUser

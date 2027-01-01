@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using NUnit.Framework;
+using RetroArr.Api.V3.Games;
 using RetroArr.Api.V3.Settings;
 using RetroArr.Core.Configuration;
 using RetroArr.Core.Data;
@@ -154,6 +155,72 @@ namespace RetroArr.Core.Test.Games
             var game = check.Games.AsNoTracking().Single(g => g.Id == 1);
             Assert.That(igdb.During, Is.Null, "IGDB was not asked");
             Assert.That((game.Title, game.IgdbId, game.Overview, game.MetadataConfirmedByUser), Is.EqualTo((title, (int?)99, "user pick", confirmed)));
+        }
+
+        // The title search finds id 7 first; the user confirmed something else, or exactly that
+        [TestCase("Advance Wars", 7, "IGDB", "Turn-based tactics", TestName = "ForceRefresh_ConfirmedIgdbMatch_ReadsItsDataAnew")]
+        [TestCase("Advance Wars", 7, null, "Turn-based tactics", TestName = "ForceRefresh_ConfirmedMatchWithoutSource_CountsAsIgdb")]
+        [TestCase("Advance Wars (My Hack)", 7, "IGDB", "user pick", TestName = "ForceRefresh_IdOfAnotherTitle_LeavesTheGame")]
+        [TestCase("Advance Wars", 7, "ScreenScraper", "user pick", TestName = "ForceRefresh_ConfirmedScreenScraperMatch_LeavesTheGame")]
+        [TestCase("Advance Wars (USA)", null, null, "user pick", TestName = "ForceRefresh_SkippedInReview_LeavesTheGame")]
+        public async Task ForceRefresh_KeepsConfirmedMatches(string title, int? igdbId, string? source, string overview)
+        {
+            Edit(g => (g.Title, g.IgdbId, g.MetadataSource, g.Overview, g.MetadataConfirmedByUser) = (title, igdbId, source, "user pick", true));
+
+            foreach (var preferred in new[] { "igdb", "screenscraper" })
+            {
+                Controller(new FakeIgdb()).TriggerMetadataRescan(new MediaController.MetadataRescanRequest { MissingOnly = false, PreferredSource = preferred });
+                await Finished();
+
+                using var check = new RetroArrDbContext(_db);
+                var game = check.Games.AsNoTracking().Single(g => g.Id == 1);
+                Assert.That((game.Title, game.IgdbId, game.Overview, game.MetadataConfirmedByUser), Is.EqualTo((title, igdbId, overview, true)), preferred);
+            }
+        }
+
+        // The user picked another match while the run asked IGDB for the one confirmed before
+        [Test]
+        public async Task ForceRefresh_MatchChangedDuringTheRun_KeepsTheNewOne()
+        {
+            Edit(g => (g.IgdbId, g.MetadataSource, g.MetadataConfirmedByUser) = (7, "IGDB", true));
+            var igdb = new FakeIgdb { During = () => Edit(g => (g.IgdbId, g.Overview) = (99, "user pick")) };
+
+            Controller(igdb).TriggerMetadataRescan(new MediaController.MetadataRescanRequest { MissingOnly = false });
+            await Finished();
+
+            using var check = new RetroArrDbContext(_db);
+            var game = check.Games.AsNoTracking().Single(g => g.Id == 1);
+            Assert.That(igdb.During, Is.Null, "IGDB was not asked");
+            Assert.That((game.IgdbId, game.Overview), Is.EqualTo(((int?)99, "user pick")));
+        }
+
+        // A match picked in Edit Game on the details page, over an older one the scan had found
+        [TestCase(99, null, "IGDB", TestName = "ForceRefresh_IgdbMatchPickedInEditGame_StaysAsPicked")]
+        [TestCase(null, "ScreenScraper", "ScreenScraper", TestName = "ForceRefresh_ScreenScraperMatchPickedInEditGame_StaysAsPicked")]
+        public async Task ForceRefresh_KeepsMatchPickedInEditGame(int? igdbId, string? sent, string source)
+        {
+            Edit(g => (g.IgdbId, g.MetadataSource) = (igdbId == null ? 7 : 5, igdbId == null ? "IGDB" : null));
+            var igdb = new FakeIgdb();
+            var controller = new GameController(new SqliteGameRepository(new DbFactory(_db)), igdb, null!, null!, _config, null!,
+                new LocalMediaExportService(new HttpClient(igdb, false)), null!, null!, null!, null!, null!);
+            var pick = new Game { Title = "Advance Wars", IgdbId = igdbId, MetadataSource = sent, Overview = "user pick" };
+
+            Assert.That((await controller.Update(1, pick)).Result, Is.InstanceOf<OkObjectResult>());
+            // The fake answers every id with id 7: the picked game gets data of its own, which a search would replace
+            if (igdbId != null) Edit(g => (g.Title, g.Overview) = ("Advance Wars Returns", "user pick"));
+            Controller(igdb).TriggerMetadataRescan(new MediaController.MetadataRescanRequest { MissingOnly = false });
+            await Finished();
+
+            using var check = new RetroArrDbContext(_db);
+            var game = check.Games.AsNoTracking().Single(g => g.Id == 1);
+            Assert.That((game.IgdbId, game.Overview, game.MetadataSource, game.MetadataConfirmedByUser), Is.EqualTo((igdbId ?? 7, "user pick", source, true)));
+        }
+
+        private void Edit(Action<Game> edit)
+        {
+            using var ctx = new RetroArrDbContext(_db);
+            edit(ctx.Games.Single(g => g.Id == 1));
+            ctx.SaveChanges();
         }
 
         // A second click while the first run starts gets the conflict instead of a second run over the library

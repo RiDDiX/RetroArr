@@ -279,8 +279,9 @@ namespace RetroArr.Api.V3.Settings
                         var preferredSourceOverride = request?.PreferredSource;
                         targetGames = targetGames.Where(g =>
                         {
-                            if (g.Incomplete)
-                                return true;
+                            // A confirmed match stays with its source
+                            if (g.Incomplete || g.MetadataConfirmedByUser)
+                                return g.Incomplete;
 
                             var effectiveSrc = !string.IsNullOrEmpty(preferredSourceOverride)
                                 ? preferredSourceOverride
@@ -309,6 +310,12 @@ namespace RetroArr.Api.V3.Settings
                         _metadataRescanCurrentGame = game.Title;
                         try
                         {
+                            if (game.MetadataConfirmedByUser)
+                            {
+                                if (await RefreshConfirmedAsync(game, metadataService)) await Task.Delay(300);
+                                continue;
+                            }
+
                             string? platformKey = null;
                             if (game.PlatformId > 0)
                             {
@@ -431,7 +438,7 @@ namespace RetroArr.Api.V3.Settings
             var applied = false;
             var saved = await _gameRepository.UpdateFieldsAsync(start.Id, g =>
             {
-                if (g.Title != start.Title || (g.MetadataConfirmedByUser && !start.MetadataConfirmedByUser)) return;
+                if (g.Title != start.Title || g.IgdbId != start.IgdbId || (g.MetadataConfirmedByUser && !start.MetadataConfirmedByUser)) return;
                 apply(g);
                 applied = true;
             });
@@ -443,6 +450,40 @@ namespace RetroArr.Api.V3.Settings
             }
             try { await _localMediaExport.ExportMediaForGameAsync(saved); } catch (Exception mex) { _logger.Error($"[MetadataRescan] Media export error: {mex.Message}"); }
             _metadataRescanUpdated++;
+        }
+
+        // A match the user confirmed is never searched again: its data is read anew by its IGDB id, title and id stay.
+        // Without one of its own (ScreenScraper, skipped in the review) the game is left as it is. An id whose title is
+        // another may be left from the match before, so it is not trusted. False when nothing was asked.
+        private async Task<bool> RefreshConfirmedAsync(GameMetadataRow start, GameMetadataService metadataService)
+        {
+            if (start.IgdbId is not > 0 || !(start.MetadataSource ?? "IGDB").Equals("IGDB", StringComparison.OrdinalIgnoreCase)) return false;
+
+            var fresh = await metadataService.GetGameMetadataAsync(start.IgdbId.Value);
+            if (fresh == null) return true;
+            if (!string.Equals(fresh.Title, start.Title, StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.Info($"[MetadataRescan] '{start.Title}' is confirmed, but its IGDB id {start.IgdbId} is '{fresh.Title}': left as it is.");
+                return true;
+            }
+            await SaveMetadataAsync(start, game => ApplyIgdb(game, fresh));
+            return true;
+        }
+
+        private static void ApplyIgdb(Game game, Game fullMeta)
+        {
+            game.Overview = fullMeta.Overview;
+            game.Storyline = fullMeta.Storyline;
+            game.Developer = fullMeta.Developer;
+            game.Publisher = fullMeta.Publisher;
+            game.Rating = fullMeta.Rating;
+            game.RatingCount = fullMeta.RatingCount;
+            game.Year = fullMeta.Year;
+            game.ReleaseDate = fullMeta.ReleaseDate;
+            game.Genres = fullMeta.Genres;
+            game.Images = fullMeta.Images;
+            game.NeedsMetadataReview = false;
+            game.MetadataSource = "IGDB";
         }
 
         private async Task<bool> TryIgdbRescan(GameMetadataRow start, Action<Game> clean, GameMetadataService metadataService, List<string> variants, string? platformKey)
@@ -461,18 +502,7 @@ namespace RetroArr.Api.V3.Settings
                             clean(game);
                             game.IgdbId = fullMeta.IgdbId;
                             game.Title = fullMeta.Title;
-                            game.Overview = fullMeta.Overview;
-                            game.Storyline = fullMeta.Storyline;
-                            game.Developer = fullMeta.Developer;
-                            game.Publisher = fullMeta.Publisher;
-                            game.Rating = fullMeta.Rating;
-                            game.RatingCount = fullMeta.RatingCount;
-                            game.Year = fullMeta.Year;
-                            game.ReleaseDate = fullMeta.ReleaseDate;
-                            game.Genres = fullMeta.Genres;
-                            game.Images = fullMeta.Images;
-                            game.NeedsMetadataReview = false;
-                            game.MetadataSource = "IGDB";
+                            ApplyIgdb(game, fullMeta);
                         });
                         return true;
                     }
