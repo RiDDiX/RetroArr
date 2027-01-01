@@ -1,3 +1,9 @@
+## v1.0.256 (2027-01-01)
+
+### Changes
+- fix: keep README, side folders and shortcuts in place (165e382)
+- fix: keep confirmed matches during metadata rescan and Force Refresh (f79822b)
+
 ## v1.0.255 (2027-01-01)
 
 ### Changes
