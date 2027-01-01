@@ -26,7 +26,9 @@ namespace RetroArr.Core.Games
         UpdateDbPath,
         LinkOrphan,
         DeleteEmptyDir,
-        MoveFileSet
+        MoveFileSet,
+        // An update or DLC into its game's folder. Plans are stored with the numbers: new ones go to the end.
+        MoveSupplementaryFile
     }
 
     public enum OperationStatus
@@ -59,6 +61,8 @@ namespace RetroArr.Core.Games
         public string CurrentFolder { get; set; } = string.Empty;
         public OperationType ProposedAction { get; set; }
         public bool IsBios { get; set; }
+        // Found by a name that is only alike: applied when picked itself, not with all the others
+        public bool Uncertain { get; set; }
         public bool Selected { get; set; }
         public List<string> CompanionFiles { get; set; } = new();
     }

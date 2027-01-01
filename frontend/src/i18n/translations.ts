@@ -181,6 +181,10 @@ export const translations = {
         noGamesFound: 'No se encontraron juegos para',
         clearLibrary: 'Limpiar Biblioteca',
         clearLibraryConfirm: '¿Estás seguro de que quieres limpiar toda la biblioteca? Esta acción no se puede deshacer.',
+        sortReleaseNewest: 'Lanzamiento: más recientes',
+        sortReleaseOldest: 'Lanzamiento: más antiguos',
+        sortAddedNewest: 'Añadidos: más recientes',
+        sortAddedOldest: 'Añadidos: más antiguos',
         addToLibrary: 'Añadir a la Biblioteca',
         allPlatforms: 'Todas las Plataformas',
         grid: 'Cuadrícula',
@@ -758,6 +762,8 @@ export const translations = {
         versionAndChangelog: 'Versión y registro de cambios',
         resortBiosHint: 'Solo informativo: los archivos BIOS no se importan, muévelo a mano',
         resortOrphanHint: 'Solo informativo: un escaneo de la biblioteca lo importa',
+        resortSupplementaryHint: 'Solo informativo: no está claro a qué juego pertenece, muévelo a mano',
+        resortUncertainHint: 'Coincidencias inciertas: {count}. Select All y Apply All las omiten, márcalas una a una',
     },
     en: {
         // Settings
@@ -977,6 +983,10 @@ export const translations = {
         noGamesFound: 'No games found for',
         clearLibrary: 'Clear Library',
         clearLibraryConfirm: 'Are you sure you want to clear the entire library? This action cannot be undone.',
+        sortReleaseNewest: 'Release date: newest',
+        sortReleaseOldest: 'Release date: oldest',
+        sortAddedNewest: 'Date added: newest',
+        sortAddedOldest: 'Date added: oldest',
         addToLibrary: 'Add to Library',
         inLibrary: 'In Library',
         viewGame: 'View',
@@ -1526,6 +1536,8 @@ export const translations = {
         steamNotConnected: 'Steam not connected or configured.',
         resortBiosHint: 'Only reported: BIOS files are not imported, move it by hand',
         resortOrphanHint: 'Only reported: a library scan imports it',
+        resortSupplementaryHint: 'Only reported: it is not clear which game it belongs to, move it by hand',
+        resortUncertainHint: 'Uncertain matches: {count}. Select All and Apply All leave them out, pick them one by one',
     },
     fr: {
         // Post-Download Management
@@ -2065,6 +2077,10 @@ export const translations = {
         clearLibrary: 'Vider la bibliothèque',
         configureIgdbToStart: "Configurez l'intégration IGDB dans les Paramètres pour commencer.",
         clearLibraryConfirm: 'Voulez-vous vraiment vider toute la bibliothèque ? Cette action est irréversible.',
+        sortReleaseNewest: 'Sortie : plus récents',
+        sortReleaseOldest: 'Sortie : plus anciens',
+        sortAddedNewest: 'Ajout : plus récents',
+        sortAddedOldest: 'Ajout : plus anciens',
         useDestinationPattern: 'Utiliser un modèle de chemin pour les téléchargements',
         destinationPatternDesc: 'Classe automatiquement les téléchargements par plateforme. Variables disponibles : {Platform}, {Title}, {Year}',
         destinationPattern: 'Modèle de chemin',
@@ -2284,6 +2300,8 @@ export const translations = {
         versionAndChangelog: 'Version et journal des modifications',
         resortBiosHint: 'Simple signalement : les fichiers BIOS ne sont pas importés, déplacez-le à la main',
         resortOrphanHint: "Simple signalement : une analyse de la bibliothèque l'importe",
+        resortSupplementaryHint: 'Simple signalement : le jeu correspondant n\'est pas clair, déplacez-le à la main',
+        resortUncertainHint: 'Correspondances incertaines : {count}. Select All et Apply All les ignorent, cochez-les une par une',
     },
     de: {
         // Post-Download Management
@@ -2873,6 +2891,10 @@ export const translations = {
         clearLibrary: 'Bibliothek leeren',
         configureIgdbToStart: 'Zum Start die IGDB-Integration in den Einstellungen einrichten.',
         clearLibraryConfirm: 'Soll wirklich die gesamte Bibliothek geleert werden? Das lässt sich nicht rückgängig machen.',
+        sortReleaseNewest: 'Erscheinungsdatum: neueste',
+        sortReleaseOldest: 'Erscheinungsdatum: älteste',
+        sortAddedNewest: 'Hinzugefügt: neueste',
+        sortAddedOldest: 'Hinzugefügt: älteste',
         settingsMedia: 'Medien',
         settingsIndexers: 'Indexer',
         settingsMonitor: 'Überwachung',
@@ -3043,6 +3065,8 @@ export const translations = {
         versionAndChangelog: 'Version und Changelog',
         resortBiosHint: 'Nur gemeldet: BIOS-Dateien werden nicht importiert, bitte von Hand verschieben',
         resortOrphanHint: 'Nur gemeldet: Ein Bibliotheksscan importiert den Eintrag',
+        resortSupplementaryHint: 'Nur gemeldet: Es ist nicht klar, zu welchem Spiel die Datei gehört, bitte von Hand verschieben',
+        resortUncertainHint: 'Unsichere Treffer: {count}. Select All und Apply All lassen sie aus, bitte einzeln auswählen',
     },
     ru: {
         // Post-Download Management
@@ -3566,6 +3590,10 @@ export const translations = {
         clearLibrary: 'Очистить библиотеку',
         configureIgdbToStart: 'Настройте интеграцию с IGDB в настройках, чтобы начать.',
         clearLibraryConfirm: 'Вы уверены, что хотите очистить всю библиотеку? Это действие нельзя отменить.',
+        sortReleaseNewest: 'Дата выхода: сначала новые',
+        sortReleaseOldest: 'Дата выхода: сначала старые',
+        sortAddedNewest: 'Добавлено: сначала новые',
+        sortAddedOldest: 'Добавлено: сначала старые',
         useDestinationPattern: 'Использовать шаблон пути для загрузок',
         destinationPatternDesc: 'Автоматически раскладывает загрузки по платформам. Доступные переменные: {Platform}, {Title}, {Year}',
         destinationPattern: 'Шаблон пути',
@@ -3798,6 +3826,8 @@ export const translations = {
         versionAndChangelog: 'Версия и список изменений',
         resortBiosHint: 'Только для сведения: файлы BIOS не импортируются, переместите файл вручную',
         resortOrphanHint: 'Только для сведения: сканирование библиотеки импортирует этот элемент',
+        resortSupplementaryHint: 'Только для сведения: неясно, к какой игре относится файл, переместите его вручную',
+        resortUncertainHint: 'Неточные совпадения: {count}. Select All и Apply All их пропускают, выбирайте их по одному',
     },
     zh: {
         // Post-Download Management
@@ -4318,6 +4348,10 @@ export const translations = {
         clearLibrary: '清空游戏库',
         configureIgdbToStart: '请先在设置中配置 IGDB 集成。',
         clearLibraryConfirm: '确定要清空整个游戏库吗？此操作无法撤销。',
+        sortReleaseNewest: '发行日期：最新',
+        sortReleaseOldest: '发行日期：最早',
+        sortAddedNewest: '添加日期：最新',
+        sortAddedOldest: '添加日期：最早',
         useDestinationPattern: '为下载使用路径模板',
         destinationPatternDesc: '按平台自动整理下载。可用变量：{Platform}、{Title}、{Year}',
         destinationPattern: '路径模板',
@@ -4552,6 +4586,8 @@ export const translations = {
         versionAndChangelog: '版本与更新日志',
         resortBiosHint: '仅供提示：BIOS 文件不会被导入，请手动移动',
         resortOrphanHint: '仅供提示：扫描游戏库时会将其导入',
+        resortSupplementaryHint: '仅供提示：无法确定它属于哪个游戏，请手动移动',
+        resortUncertainHint: '不确定的匹配：{count}。Select All 和 Apply All 会跳过它们，请逐个选择',
     },
     ja: {
         // Post-Download Management
@@ -5073,6 +5109,10 @@ export const translations = {
         clearLibrary: 'ライブラリを消去',
         configureIgdbToStart: '始めるには設定で IGDB 連携を構成してください。',
         clearLibraryConfirm: 'ライブラリ全体を消去してもよろしいですか？この操作は元に戻せません。',
+        sortReleaseNewest: '発売日：新しい順',
+        sortReleaseOldest: '発売日：古い順',
+        sortAddedNewest: '追加日：新しい順',
+        sortAddedOldest: '追加日：古い順',
         useDestinationPattern: 'ダウンロードにパスのパターンを使用',
         destinationPatternDesc: 'ダウンロードをプラットフォームごとに自動で整理します。使用できる変数: {Platform}、{Title}、{Year}',
         destinationPattern: 'パスのパターン',
@@ -5306,6 +5346,8 @@ export const translations = {
         versionAndChangelog: 'バージョンと変更履歴',
         resortBiosHint: 'お知らせのみ：BIOS ファイルは取り込まれません。手動で移動してください',
         resortOrphanHint: 'お知らせのみ：ライブラリをスキャンすると取り込まれます',
+        resortSupplementaryHint: 'お知らせのみ：どのゲームのものか判断できません。手動で移動してください',
+        resortUncertainHint: '不確かな一致：{count} 件。Select All と Apply All の対象外です。個別に選択してください',
     },
 } as const;
 

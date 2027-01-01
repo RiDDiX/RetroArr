@@ -434,6 +434,8 @@ namespace RetroArr.Core.Games
             "updates+dlcs", "patches+dlcs"
         };
 
+        internal static bool IsSupplementaryFolder(string folder) => _supplementaryFolderNames.Contains(folder);
+
         private static readonly HashSet<string> _noClusterExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
             ".iso", ".bin", ".cue", ".pkg",
@@ -851,7 +853,7 @@ namespace RetroArr.Core.Games
         private static bool HasEntries(string folder) =>
             Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any(e => !IsIgnoredEntry(Path.GetFileName(e)));
 
-        private static bool InSupplementaryFolder(string file, string folder) =>
+        internal static bool InSupplementaryFolder(string file, string folder) =>
             Path.GetRelativePath(folder, Path.GetDirectoryName(file)!)
                 .Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries)
                 .Any(_supplementaryFolderNames.Contains);
@@ -3994,20 +3996,16 @@ namespace RetroArr.Core.Games
                 }
             }
 
-            // Strategy 2: Switch TitleID match (derive base TitleID)
-            if (!string.IsNullOrEmpty(info.TitleId))
+            // Strategy 2: Switch TitleID match (by the base game's TitleID)
+            if (!string.IsNullOrEmpty(info.BaseTitleId))
             {
-                var baseTitleId = TitleCleanerService.DeriveBaseTitleId(info.TitleId);
-                if (!string.IsNullOrEmpty(baseTitleId))
+                foreach (var game in platformGames)
                 {
-                    foreach (var game in platformGames)
+                    // A game folder named without the TitleID has it in its game file
+                    if ((game.Path?.Contains(info.BaseTitleId, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                        (game.ExecutablePath?.Contains(info.BaseTitleId, StringComparison.OrdinalIgnoreCase) ?? false))
                     {
-                        // A game folder named without the TitleID has it in its game file
-                        if ((game.Path?.Contains(baseTitleId, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                            (game.ExecutablePath?.Contains(baseTitleId, StringComparison.OrdinalIgnoreCase) ?? false))
-                        {
-                            return game;
-                        }
+                        return game;
                     }
                 }
             }
@@ -4042,7 +4040,7 @@ namespace RetroArr.Core.Games
         }
 
         // A title within the other counts as one only as whole words: "Doom" is not in "Doomsday Hunters"
-        private static double ParentTitleScore(string name, string title)
+        internal static double ParentTitleScore(string name, string title)
         {
             var (part, whole) = name.Length < title.Length ? (name, title) : (title, name);
             return whole.Contains(part, StringComparison.OrdinalIgnoreCase)

@@ -662,6 +662,14 @@ namespace RetroArr.Core.Games
             return baseId.ToString("X16", System.Globalization.CultureInfo.InvariantCulture);
         }
 
+        // What the low 13 bits of a Switch title id say: 0x1000 is DLC (its own updates have 0x800 too), 0x800 an update,
+        // else the game itself
+        internal static string SwitchContentType(string titleId)
+        {
+            var bits = Convert.ToInt32(titleId.Substring(12), 16);
+            return (bits & 0x1000) != 0 ? "DLC" : (bits & 0x800) != 0 ? "Patch" : "Main";
+        }
+
         // Keywords indicating DLC content
         private static readonly string[] _dlcKeywords = new[]
         {
@@ -704,6 +712,10 @@ namespace RetroArr.Core.Games
 
         private static bool IsBundle(string name, Match marker) =>
             BundleBefore(name, marker) != null || _bundleAfterRegex.IsMatch(name[(marker.Index + marker.Length)..]);
+
+        // A "+", an incl or any marker: with its version alone such a name is not known to be an update
+        internal static bool NamesABundle(string name) =>
+            _bundleBeforeRegex.IsMatch(name.Replace('_', ' ')) || _updateMarkerRegex.IsMatch(name) || _dlcMarkerRegex.IsMatch(name);
 
         // What a name's markers make it, for the import and the scan alike: "Patch" by its update marker unless the game
         // comes with it ("Base+Update", "Update applied"), "DLC" by its DLC marker unless the game comes with it ("+ All
@@ -756,9 +768,9 @@ namespace RetroArr.Core.Games
             "UP", "UP.pkg"
         };
 
-        // Switch TitleID suffix patterns: base ends 000, patch ends 800, DLC has bit 12 set
+        // Switch TitleID suffix patterns: base ends 000, patch ends 800, DLC has bit 12 set. Part of a longer hash is none.
         private static readonly Regex _switchTitleIdRegex = new Regex(
-            @"\[?([0-9a-fA-F]{16})\]?",
+            @"(?<![0-9a-fA-F])([0-9a-fA-F]{16})(?![0-9a-fA-F])",
             RegexOptions.Compiled);
 
         private static readonly Regex _switchVersionBracketRegex = new Regex(
@@ -770,9 +782,9 @@ namespace RetroArr.Core.Games
             @"[_\-.](NSW|PS4|PS5|XBOX|PC|3DS|WiiU)[_\-]([A-Za-z0-9]+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        // Scene release group prefix: sxs-, venom-, etc. (lowercase prefix ending with hyphen)
+        // Scene release group prefix: sxs-, venom-, v-, etc. (lowercase prefix ending with hyphen); "v-rally" is a title
         private static readonly Regex _sceneGroupLeadingRegex = new Regex(
-            @"^([a-z0-9]{2,10})-",
+            @"^([a-z0-9]{2,10}|v(?!-rally))-",
             RegexOptions.Compiled);
 
         // Curated list of well-known scene/p2p/dump groups. Used by
@@ -894,29 +906,10 @@ namespace RetroArr.Core.Games
             }
 
             // Determine content type from TitleID pattern (Switch-specific)
-            // Bit layout of last 4 hex digits: bit 11 (0x800) = Patch, bit 12 (0x1000) = DLC
-            if (!string.IsNullOrEmpty(result.TitleId) && result.TitleId.Length == 16)
+            if (result.TitleId != null)
             {
-                var last4Hex = result.TitleId.Substring(12, 4);
-                if (int.TryParse(last4Hex, System.Globalization.NumberStyles.HexNumber, null, out int last4))
-                {
-                    bool isPatch = (last4 & 0x800) != 0 && (last4 & 0x1000) == 0;
-                    bool isDLC = (last4 & 0x1000) != 0;
-
-                    if (isPatch)
-                        result.FileType = "Patch";
-                    else if (isDLC)
-                        result.FileType = "DLC";
-
-                    if (isPatch || isDLC)
-                    {
-                        result.BaseTitleId = ExtractBaseSwitchTitleId(result.TitleId);
-                    }
-                    else
-                    {
-                        result.BaseTitleId = result.TitleId;
-                    }
-                }
+                result.FileType = SwitchContentType(result.TitleId);
+                result.BaseTitleId = ExtractBaseSwitchTitleId(result.TitleId);
             }
 
             // Normalize scene release conventions before keyword matching
@@ -966,17 +959,6 @@ namespace RetroArr.Core.Games
             }
 
             return result;
-        }
-
-        /// <summary>
-        /// Derive the base TitleID for a Switch game from an update/DLC TitleID.
-        /// Base games end in 000, updates keep the same base, DLCs have base+800.
-        /// </summary>
-        public static string? DeriveBaseTitleId(string? titleId)
-        {
-            if (string.IsNullOrEmpty(titleId) || titleId.Length != 16) return null;
-            // Zero out the last 3 hex digits to get the application base
-            return titleId.Substring(0, 13) + "000";
         }
 
         private static int LevenshteinDistance(string s, string t)

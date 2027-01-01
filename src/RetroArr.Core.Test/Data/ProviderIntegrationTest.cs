@@ -107,6 +107,8 @@ namespace RetroArr.Core.Test.Data
             // Counted and cleared by the database
             Assert.That(await repository.CountByPlatformAsync(), Is.EquivalentTo(new Dictionary<int, int> { [40] = 1 }));
             await repository.DeleteAllAsync();
+            await LibrarySortTest.AssertDateOrders(new PooledDbContextFactory<RetroArrDbContext>(options));
+            await repository.DeleteAllAsync();
             using (var ctx = new RetroArrDbContext(options))
                 Assert.That(ctx.Games.Count(), Is.Zero);
 

@@ -389,6 +389,7 @@ namespace RetroArr.Core.Test.Games
         [TestCase("0100ABC001234800", "0100ABC001234000")]
         [TestCase("0100ABC001235000", "0100ABC001234000")]
         [TestCase("0100ABC001235FFF", "0100ABC001234000")]
+        [TestCase("0100F6C00641D055", "0100F6C00641C000")]
         public void ExtractBaseSwitchTitleId_MasksLower13Bits(string input, string expected)
         {
             Assert.That(TitleCleanerService.ExtractBaseSwitchTitleId(input), Is.EqualTo(expected));
@@ -685,18 +686,6 @@ namespace RetroArr.Core.Test.Games
         {
             var info = _sut.ClassifySupplementaryContent("setup_witcher_3_1.0_(64bit)_(34678).exe", "Witcher 3");
             Assert.That(info.FileType, Is.EqualTo("Main"));
-        }
-
-        // --- DeriveBaseTitleId ---
-
-        [TestCase("01004A4000B3A800", "01004A4000B3A000")]
-        [TestCase("01004A4000B3B001", "01004A4000B3B000")]
-        [TestCase("01004A4000B3A000", "01004A4000B3A000")]
-        [TestCase(null, null)]
-        [TestCase("short", null)]
-        public void DeriveBaseTitleId_ReturnsCorrectBase(string? input, string? expected)
-        {
-            Assert.That(TitleCleanerService.DeriveBaseTitleId(input), Is.EqualTo(expected));
         }
 
         // --- IsContainerExtension ---

@@ -1457,7 +1457,7 @@ namespace RetroArr.Core.Download
         }
 
         // Only a pattern with {Title} gives each game a folder of its own
-        private static bool TitledPattern(MediaSettings settings) =>
+        internal static bool TitledPattern(MediaSettings settings) =>
             settings.UseDestinationPattern && settings.DestinationPathPattern?.Contains("{Title}", StringComparison.Ordinal) == true;
 
         internal static bool IsUnder(string path, string folder)

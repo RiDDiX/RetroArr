@@ -79,7 +79,7 @@ const Library: React.FC = () => {
     }
   };
 
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc' | 'protondb' | 'protondb-desc'>('asc');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc' | 'release-desc' | 'release-asc' | 'added-desc' | 'added-asc' | 'protondb' | 'protondb-desc'>('asc');
   const [missingOnly, setMissingOnly] = useState<boolean>(false);
   const [protonFilter, setProtonFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -902,6 +902,10 @@ const Library: React.FC = () => {
             >
               <option value="asc">A-Z</option>
               <option value="desc">Z-A</option>
+              <option value="release-desc">{t('sortReleaseNewest')}</option>
+              <option value="release-asc">{t('sortReleaseOldest')}</option>
+              <option value="added-desc">{t('sortAddedNewest')}</option>
+              <option value="added-asc">{t('sortAddedOldest')}</option>
               <option value="protondb">ProtonDB: best</option>
               <option value="protondb-desc">ProtonDB: worst</option>
             </select>

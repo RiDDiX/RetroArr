@@ -25,6 +25,7 @@ interface StructureIssue {
   currentFolder: string;
   proposedAction: string;
   isBios: boolean;
+  uncertain: boolean;
 }
 
 interface PlatformOption {
@@ -75,7 +76,7 @@ const issueTypeLabels: Record<string, string> = {
   WrongPlatformFolder: 'Wrong Platform',
   WrongGameFolderName: 'Wrong Name',
   InvalidFileExtension: 'Invalid File',
-  MisplacedPatchOrDlc: 'Misplaced Patch',
+  MisplacedPatchOrDlc: 'Misplaced update/DLC',
   DbPathMismatch: 'DB Mismatch',
   OrphanedFile: 'Orphaned',
   MissingGameFolder: 'Missing Folder',
@@ -313,7 +314,7 @@ const LibraryResort: React.FC = () => {
   };
 
   const toggleSelectAll = () => {
-    if (selected.size === applicable.length) {
+    if (allSelected) {
       setSelected(new Set());
     } else {
       setSelected(new Set(applicable.map(i => i.id)));
@@ -356,8 +357,12 @@ const LibraryResort: React.FC = () => {
     return true;
   }), [issues, filter, platformFilter, folderFilter, searchQuery]);
 
-  // Orphans are only reported: nothing applies to them. A library scan imports them, except BIOS files.
-  const applicable = useMemo(() => filteredIssues.filter(i => i.proposedAction !== 'LinkOrphan'), [filteredIssues]);
+  // Orphans are only reported: nothing applies to them. A library scan imports them, except BIOS files. Updates and DLC
+  // without a clear game are listed the same way.
+  // A game found by a name that is only alike is picked one by one, never with all.
+  const applicable = useMemo(() => filteredIssues.filter(i => i.proposedAction !== 'LinkOrphan' && !i.uncertain), [filteredIssues]);
+  const uncertainCount = useMemo(() => filteredIssues.filter(i => i.uncertain).length, [filteredIssues]);
+  const allSelected = applicable.length > 0 && applicable.every(i => selected.has(i.id));
 
   return (
     <div className="resort-page">
@@ -574,7 +579,8 @@ const LibraryResort: React.FC = () => {
           <h2>Library Resort / Rename</h2>
           <p>
             Scan your library to detect folder structure issues - wrong platform folders,
-            misnamed game folders, compatibility mode mismatches, and more.
+            misnamed game folders, updates and DLC outside their game's folder (Switch),
+            compatibility mode mismatches, and more.
           </p>
           <button className="resort-btn btn-scan" onClick={scan} disabled={scanning}>
             <FontAwesomeIcon icon={faRefresh} />
@@ -599,11 +605,12 @@ const LibraryResort: React.FC = () => {
             <label className="resort-select-all">
               <input
                 type="checkbox"
-                checked={selected.size === applicable.length && applicable.length > 0}
+                checked={allSelected}
                 onChange={toggleSelectAll}
               />
               Select All
             </label>
+            {uncertainCount > 0 && <span>{t('resortUncertainHint').replace('{count}', String(uncertainCount))}</span>}
             <span>{filteredIssues.length} issues</span>
           </div>
           {filteredIssues.slice(0, shown).map(issue => (
@@ -616,7 +623,7 @@ const LibraryResort: React.FC = () => {
                 className="resort-checkbox"
                 checked={selected.has(issue.id)}
                 disabled={issue.proposedAction === 'LinkOrphan'}
-                title={issue.proposedAction === 'LinkOrphan' ? (issue.isBios ? t('resortBiosHint') : t('resortOrphanHint')) : undefined}
+                title={issue.proposedAction === 'LinkOrphan' ? (issue.isBios ? t('resortBiosHint') : issue.issueType === 'MisplacedPatchOrDlc' ? t('resortSupplementaryHint') : t('resortOrphanHint')) : undefined}
                 onChange={() => toggleSelect(issue.id)}
               />
               <div className="resort-info">

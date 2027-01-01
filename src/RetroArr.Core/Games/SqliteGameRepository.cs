@@ -171,6 +171,11 @@ namespace RetroArr.Core.Games
 
             var totalItems = await query.CountAsync();
 
+            // Old rows hold DateTime.MinValue for "no date"
+            var firstDay = new DateTime(1, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+            // Games without a release year go last either way
+            var noYear = sortOrder == "release-asc" ? int.MaxValue : 0;
+
             // Tier ranking via inline CASE - SQLite can't sort on an enum-
             // like string directly, so map each tier to a number first.
             query = sortOrder switch
@@ -197,6 +202,20 @@ namespace RetroArr.Core.Games
                         : g.ProtonDbTier.ToLower() == "gold" ? 6
                         : g.ProtonDbTier.ToLower() == "platinum" ? 7
                         : 0)
+                    .ThenBy(g => g.Title).ThenBy(g => g.Id),
+                // By the year the card shows: rescans and ScreenScraper update Year but not ReleaseDate.
+                // Within a year, games with only a year come after the dated ones.
+                "release-desc" => query
+                    .OrderByDescending(g => g.Year > 0 ? g.Year : g.ReleaseDate >= firstDay ? g.ReleaseDate!.Value.Year : noYear)
+                    .ThenBy(g => g.ReleaseDate == null || g.ReleaseDate < firstDay).ThenByDescending(g => g.ReleaseDate < firstDay ? null : g.ReleaseDate)
+                    .ThenBy(g => g.Title).ThenBy(g => g.Id),
+                "release-asc" => query
+                    .OrderBy(g => g.Year > 0 ? g.Year : g.ReleaseDate >= firstDay ? g.ReleaseDate!.Value.Year : noYear)
+                    .ThenBy(g => g.ReleaseDate == null || g.ReleaseDate < firstDay).ThenBy(g => g.ReleaseDate < firstDay ? null : g.ReleaseDate)
+                    .ThenBy(g => g.Title).ThenBy(g => g.Id),
+                "added-desc" => query.OrderByDescending(g => g.Added).ThenBy(g => g.Title).ThenBy(g => g.Id),
+                "added-asc" => query
+                    .OrderBy(g => g.Added < firstDay).ThenBy(g => g.Added)
                     .ThenBy(g => g.Title).ThenBy(g => g.Id),
                 // Id last: PostgreSQL and MariaDB return ties in any order, so equal
                 // titles could show on two pages or none

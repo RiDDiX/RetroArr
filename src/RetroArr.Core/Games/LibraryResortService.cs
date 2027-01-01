@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using RetroArr.Core.Configuration;
 using RetroArr.Core.Download;
+using RetroArr.Core.IO;
 using RetroArr.Core.Rename;
 
 namespace RetroArr.Core.Games
@@ -422,13 +423,16 @@ namespace RetroArr.Core.Games
                 foreach (var dir in roots.Where(Directory.Exists).SelectMany(r => Directory.EnumerateDirectories(r, "*", new EnumerationOptions())))
                 foreach (var platformDef in allPlatforms.Where(p => !current.Contains(Path.GetFileName(dir)) && p.MatchesFolderName(Path.GetFileName(dir))))
                     CheckOrphansInDir(dir, platformDef, places, mainsIn, left, issues, request, moving);
+
+                CheckSupplementaryFolders(settings, roots, library, places, byTitle, issues, request);
             }
 
             lock (_lock)
             {
-                // A scan of one game (the rename on its page) keeps the issues the Resort page shows of the others
+                // A scan of one game (the rename on its page) keeps the issues the Resort page shows of the others, and
+                // its misplaced updates, which it doesn't look for
                 _lastScanResults = request?.GameId is int gameId
-                    ? _lastScanResults.Where(i => i.GameId != gameId).Concat(issues).ToList()
+                    ? _lastScanResults.Where(i => i.GameId != gameId || i.IssueType == IssueType.MisplacedPatchOrDlc).Concat(issues).ToList()
                     : issues;
                 _scanned |= request?.GameId == null;
                 _lastScanLibrary = library;
@@ -446,7 +450,7 @@ namespace RetroArr.Core.Games
             {
                 library = _lastScanLibrary;
             }
-            return GeneratePreview(Selected(issueIds), defaultResolution, library);
+            return GeneratePreview(Selected(issueIds), defaultResolution, library, _configService.LoadMediaSettings());
         }
 
         private List<StructureIssue> Selected(List<string> issueIds)
@@ -458,16 +462,20 @@ namespace RetroArr.Core.Games
             }
         }
 
-        private static OperationPlan GeneratePreview(List<StructureIssue> selectedIssues, ConflictResolution defaultResolution, List<Game> library)
+        private static OperationPlan GeneratePreview(List<StructureIssue> selectedIssues, ConflictResolution defaultResolution, List<Game> library, MediaSettings settings)
         {
             var plan = new OperationPlan();
+            var roots = LibraryPaths.Roots(settings);
+            ILookup<string, Game>? byTitle = null;
+            var planned = new HashSet<string>(PathComparer);
             var ownersByFolder = new Dictionary<string, Dictionary<string, HashSet<int>>>(PathComparer);
             // Each folder is read once for the file sets of everything in it
             var listings = new Dictionary<string, ILookup<string, string>>(StringComparer.Ordinal);
             (string[] Paths, Game[] Games)? places = null;
             Dictionary<int, Game>? byId = null;
 
-            foreach (var issue in selectedIssues)
+            // Updates and DLC go first, into the folder their game has now: when that is moved or renamed after, they go along
+            foreach (var issue in selectedIssues.OrderBy(i => i.ProposedAction != OperationType.MoveSupplementaryFile))
             {
                 var effectiveType = issue.ProposedAction;
                 var companionFiles = new List<string>();
@@ -476,7 +484,18 @@ namespace RetroArr.Core.Games
                 // The page and a resume bring back issues of an earlier scan: one whose game has since moved, changed
                 // platform, or whose missing path is back is not applied as the scan saw it
                 byId ??= library.ToDictionary(g => g.Id);
-                if (issue.GameId is int gameId && (!byId.TryGetValue(gameId, out var game)
+                if (effectiveType == OperationType.MoveSupplementaryFile)
+                {
+                    places ??= Places(library);
+                    byTitle ??= library.ToLookup(g => g.Title, StringComparer.OrdinalIgnoreCase);
+                    if (!byId.TryGetValue(issue.GameId ?? 0, out var owner) || owner.PlatformId != issue.PlatformId
+                        || !MediaScannerService.SamePath(SupplementaryTarget(settings, roots, owner, issue.CurrentPath, byTitle, places.Value),
+                            Path.GetDirectoryName(Path.GetDirectoryName(issue.ExpectedPath))))
+                        refused = "The game changed since the scan. Scan again.";
+                    else if (EntryIn(places.Value, issue.CurrentPath, null) is { } entry)
+                        refused = $"Refused: {entry.Title} is this file.";
+                }
+                else if (issue.GameId is int gameId && (!byId.TryGetValue(gameId, out var game)
                     // already done (an interrupted run stores its plan every 2 s): the idempotency check below takes it
                     || !(MediaScannerService.SamePath(game.Path, issue.CurrentPath) || (MediaScannerService.SamePath(game.Path, issue.ExpectedPath)
                         && !Directory.Exists(issue.CurrentPath) && !File.Exists(issue.CurrentPath)))
@@ -535,7 +554,9 @@ namespace RetroArr.Core.Games
                 // Conflict detection: a target that differs only in case is checked when it is applied
                 if (!string.IsNullOrEmpty(op.TargetPath) && !string.Equals(op.SourcePath, op.TargetPath, StringComparison.OrdinalIgnoreCase))
                 {
-                    bool targetExists = Directory.Exists(op.TargetPath) || File.Exists(op.TargetPath);
+                    // Two folders may hold an "update.nsp" for the same game
+                    bool targetExists = Directory.Exists(op.TargetPath) || File.Exists(op.TargetPath)
+                        || (op.Type == OperationType.MoveSupplementaryFile && !planned.Add(op.TargetPath));
                     if (targetExists)
                     {
                         op.Conflict = defaultResolution;
@@ -587,7 +608,7 @@ namespace RetroArr.Core.Games
 
         private async Task<OperationPlan> RunAsync(List<StructureIssue> issues, ConflictResolution defaultResolution, CancellationToken ct)
         {
-            var plan = GeneratePreview(issues, defaultResolution, await _gameRepository.GetAllLightAsync());
+            var plan = GeneratePreview(issues, defaultResolution, await _gameRepository.GetAllLightAsync(), _configService.LoadMediaSettings());
             OperationPlan? interrupted;
 
             lock (_lock)
@@ -616,9 +637,15 @@ namespace RetroArr.Core.Games
 
                 var bulkSettings = _configService.LoadMediaSettings();
                 var bulkRoots = LibraryPaths.Roots(bulkSettings);
+                var supplementaryRows = new Lazy<Task<ILookup<string, GameFile>>>(SupplementaryRowsAsync);
+                OperationType? last = null;
 
                 foreach (var op in plan.Operations)
                 {
+                    // Stored as done before a game's folder moves with what went into it: a resume would look for it at the old place
+                    if (last == OperationType.MoveSupplementaryFile && op.Type != last) PersistPlan(plan);
+                    last = op.Type;
+
                     if (ct.IsCancellationRequested)
                     {
                         op.Status = OperationStatus.Skipped;
@@ -633,7 +660,7 @@ namespace RetroArr.Core.Games
 
                     try
                     {
-                        await ExecuteOperation(op, bulkRoots);
+                        await ExecuteOperation(op, bulkRoots, supplementaryRows);
                     }
                     catch (Exception ex)
                     {
@@ -699,7 +726,7 @@ namespace RetroArr.Core.Games
 
         // ── PRIVATE: Execution ──────────────────────────────────────────
 
-        private async Task ExecuteOperation(StructureOperation op, List<string> roots)
+        private async Task ExecuteOperation(StructureOperation op, List<string> roots, Lazy<Task<ILookup<string, GameFile>>> supplementaryRows)
         {
             // Refused by the preview
             if (op.Status == OperationStatus.Failed) return;
@@ -707,7 +734,8 @@ namespace RetroArr.Core.Games
             if (op.Type == OperationType.MoveGameFolder
                 || op.Type == OperationType.RenameGameFolder
                 || op.Type == OperationType.MoveFile
-                || op.Type == OperationType.MoveFileSet)
+                || op.Type == OperationType.MoveFileSet
+                || op.Type == OperationType.MoveSupplementaryFile)
             {
                 if (roots.Count == 0)
                 {
@@ -723,10 +751,19 @@ namespace RetroArr.Core.Games
                     return;
                 }
                 // Planned by an older version
-                if (InSteamLibrary(op.SourcePath))
+                if (InSteamLibrary(op.SourcePath) || (op.Type == OperationType.MoveSupplementaryFile && InSteamLibrary(op.TargetPath)))
                 {
                     op.Status = OperationStatus.Failed;
                     op.ErrorMessage = "Refused: a Steam library is left as Steam keeps it.";
+                    return;
+                }
+                // Through a link the update would leave the library
+                var link = op.Type == OperationType.MoveSupplementaryFile
+                    ? new[] { Path.GetDirectoryName(op.TargetPath)!, Path.GetDirectoryName(Path.GetDirectoryName(op.TargetPath))! }.FirstOrDefault(IsSymlink) : null;
+                if (link != null)
+                {
+                    op.Status = OperationStatus.Failed;
+                    op.ErrorMessage = $"Refused: {link} is a symlink or reparse point.";
                     return;
                 }
                 if (IsSymlink(op.SourcePath))
@@ -747,7 +784,12 @@ namespace RetroArr.Core.Games
                 op.Status = OperationStatus.Skipped;
                 op.ErrorMessage = "Already completed (source gone, target exists).";
                 // Still update DB path if needed
-                if (op.GameId.HasValue)
+                if (op.Type == OperationType.MoveSupplementaryFile)
+                {
+                    await FollowSupplementaryFile(op, await supplementaryRows.Value);
+                    RemoveEmptied(op.SourcePath, roots);
+                }
+                else if (op.GameId.HasValue)
                 {
                     await UpdateGamePath(op.GameId.Value, op.TargetPath);
                 }
@@ -798,6 +840,12 @@ namespace RetroArr.Core.Games
                     op.Status = OperationStatus.Applied;
                     break;
 
+                case OperationType.MoveSupplementaryFile:
+                    await MoveSupplementaryFile(op, await supplementaryRows.Value);
+                    RemoveEmptied(op.SourcePath, roots);
+                    op.Status = OperationStatus.Applied;
+                    break;
+
                 case OperationType.UpdateDbPath:
                     if (op.GameId.HasValue)
                     {
@@ -824,6 +872,217 @@ namespace RetroArr.Core.Games
                     op.ErrorMessage = $"Unsupported operation type: {op.Type}";
                     break;
             }
+        }
+
+        // ── PRIVATE: Updates and DLC beside the games ───────────────────
+
+        private static void CheckSupplementaryFolders(MediaSettings settings, IReadOnlyList<string> roots, List<Game> library,
+            (string[] Paths, Game[] Games) places, ILookup<string, Game> byTitle, List<StructureIssue> issues, ResortScanRequest? request)
+        {
+            var matcher = new SupplementaryMatcher(library, roots);
+            var looked = new HashSet<string>(PathComparer);
+            // What is a link is left alone
+            var entries = new EnumerationOptions { AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint };
+            var below = new EnumerationOptions { AttributesToSkip = entries.AttributesToSkip, RecurseSubdirectories = true };
+
+            foreach (var platform in SupplementaryMatcher.Platforms.Where(p => request?.PlatformId is not int id || id == p.Id))
+            foreach (var platformDir in roots.SelectMany(r => GetAllFolderNames(platform).Prepend(platform.GetEffectiveFolderName(settings.FolderNamingMode)).Select(n => Path.Combine(r, n))))
+            {
+                if (!Directory.Exists(platformDir) || !looked.Add(platformDir) || InSteamLibrary(platformDir)) continue;
+                try
+                {
+                    foreach (var folder in Directory.EnumerateDirectories(platformDir, "*", entries).Where(d => MediaScannerService.IsSupplementaryFolder(Path.GetFileName(d))))
+                    foreach (var file in Directory.EnumerateFiles(folder, "*", below).Where(SwitchPackage.IsPackage).OrderBy(f => f, StringComparer.Ordinal))
+                        // One in the folder of a game that lies in here itself is where it belongs
+                        if (!LiesInGameFolder(file, folder, places.Paths)) issues.Add(SupplementaryIssue(settings, roots, platform, folder, file, matcher, places, byTitle));
+                }
+                catch (UnauthorizedAccessException) { }
+                catch (IOException) { }
+            }
+        }
+
+        private static bool LiesInGameFolder(string file, string below, string[] gamePaths)
+        {
+            for (var dir = Path.GetDirectoryName(file)!; dir.Length > below.Length; dir = Path.GetDirectoryName(dir)!)
+                if (Array.BinarySearch(gamePaths, FullPath(dir), PathComparer) >= 0) return true;
+            return false;
+        }
+
+        private static StructureIssue SupplementaryIssue(MediaSettings settings, IReadOnlyList<string> roots, Platform platform, string folder, string file,
+            SupplementaryMatcher matcher, (string[] Paths, Game[] Games) places, ILookup<string, Game> byTitle)
+        {
+            var issue = new StructureIssue
+            {
+                GameTitle = Path.GetFileNameWithoutExtension(file),
+                PlatformId = platform.Id,
+                PlatformName = platform.Name,
+                IssueType = IssueType.MisplacedPatchOrDlc,
+                CurrentPath = file,
+                CurrentFolder = Path.GetFileName(Path.GetDirectoryName(folder)!),
+                ProposedAction = OperationType.LinkOrphan
+            };
+            if (EntryIn(places, file, null) is { } entry)
+            {
+                issue.Description = $"The library has this file as the game '{entry.Title}'. Nothing is proposed.";
+                return issue;
+            }
+
+            var match = matcher.Find(file, folder, platform.Id);
+            var kind = match.Type == "DLC" ? "DLC" : "Update";
+            var id = match.TitleId != null ? $" Title id: {match.TitleId}." : "";
+            if (match.Type == null)
+                issue.Description = $"Nothing says for certain that this is an update or DLC, it may be a game. Nothing is proposed.{id}";
+            else if (match.By == null)
+                issue.Description = match.Games.Count == 0 ? $"{kind} of a game that was not found in the library.{id}"
+                    : $"{kind} that fits several games equally well: {string.Join(", ", match.Games.Take(5).Select(g => g.Title))}. Nothing is proposed.{id}";
+            else
+            {
+                var game = match.Games[0];
+                var target = SupplementaryTarget(settings, roots, game, file, byTitle, places);
+                issue.Description = $"{kind} of '{game.Title}', found by {match.By}.{id}";
+                if (target == null)
+                {
+                    issue.Description += " The game is missing, lies in another library folder or has no folder of its own. Nothing is proposed.";
+                    return issue;
+                }
+                issue.GameId = game.Id;
+                issue.GameTitle = game.Title;
+                issue.PlatformId = game.PlatformId;
+                issue.PlatformName = SupplementaryMatcher.Platforms.First(p => p.Id == game.PlatformId).Name;
+                issue.ExpectedPath = Path.Combine(target, match.Type == "DLC" ? "DLC" : "Patches", Path.GetFileName(file));
+                issue.ProposedAction = OperationType.MoveSupplementaryFile;
+                issue.Uncertain = !match.Sure;
+            }
+            return issue;
+        }
+
+        // The folder an import would put an update of the game in: the game's own, or the one its title gets when it is a
+        // single file. Null when there is none in the file's library root that is the game's alone.
+        private static string? SupplementaryTarget(MediaSettings settings, IReadOnlyList<string> roots, Game game, string file,
+            ILookup<string, Game> byTitle, (string[] Paths, Game[] Games) places)
+        {
+            var path = FullPath(game.Path);
+            if (path == null || !(Directory.Exists(path) || File.Exists(path))) return null;
+            if (!Directory.Exists(path) || MediaScannerService.IsSharedFolder(NormalizePath(path), roots))
+            {
+                if (!PostDownloadProcessor.TitledPattern(settings)) return null;
+                var platform = SupplementaryMatcher.Platforms.FirstOrDefault(p => p.Id == game.PlatformId);
+                if (platform == null) return null;
+                path = ComputeExpectedGamePath(settings, MediaScannerService.RootOf(file, roots), platform, game, byTitle);
+                if (EntryIn(places, path, g => g.Id == game.Id) != null) return null;
+            }
+            return WithinOneRoot(file, path, roots) && !InSteamLibrary(path) ? path : null;
+        }
+
+        // The update and DLC rows of the Switch games by the file they point at, read before a run moves any of the games
+        private async Task<ILookup<string, GameFile>> SupplementaryRowsAsync()
+        {
+            var folders = (await _gameRepository.GetAllLightAsync()).Where(g => SupplementaryMatcher.Platforms.Any(p => p.Id == g.PlatformId))
+                .ToDictionary(g => g.Id, g => GameFilePaths.FilesFolder(FullPath(g.Path)));
+            return (await _gameRepository.GetSupplementaryFilesAsync(folders.Keys))
+                .Select(row => (Row: row, Path: FullPath(Path.Combine(folders[row.GameId] ?? "", row.RelativePath))))
+                .Where(r => r.Path != null).ToLookup(r => r.Path!, r => r.Row, PathComparer);
+        }
+
+        private async Task MoveSupplementaryFile(StructureOperation op, ILookup<string, GameFile> rows)
+        {
+            var folder = Path.GetDirectoryName(op.TargetPath)!;
+            var created = new[] { folder, Path.GetDirectoryName(folder)! }.Where(d => !Directory.Exists(d)).ToList();
+            try
+            {
+                Directory.CreateDirectory(folder);
+                MoveToFolder(op.SourcePath, op.TargetPath);
+                // A file whose row can't follow goes back
+                try { await FollowSupplementaryFile(op, rows); }
+                catch
+                {
+                    MoveToFolder(op.TargetPath, op.SourcePath);
+                    throw;
+                }
+            }
+            catch
+            {
+                try { foreach (var dir in created) Directory.Delete(dir); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                throw;
+            }
+        }
+
+        // The game's row goes to where the file is now and keeps what it knows, without one it gets one as from a scan. Rows
+        // of other games the scan had linked the file to go.
+        private async Task FollowSupplementaryFile(StructureOperation op, ILookup<string, GameFile> rows)
+        {
+            var game = await _gameRepository.GetByIdAsync(op.GameId!.Value) ?? throw new InvalidOperationException("The game is gone.");
+            var stored = GameFilePaths.StoredPath(game.Path, op.TargetPath);
+            var linked = rows[FullPath(op.SourcePath)!].ToList();
+            var own = linked.FirstOrDefault(r => r.GameId == game.Id);
+            var file = new GameFile
+            {
+                RelativePath = stored,
+                Size = new FileInfo(op.TargetPath).Length,
+                DateAdded = DateTime.UtcNow,
+                FileType = Path.GetFileName(Path.GetDirectoryName(op.TargetPath)) == "DLC" ? "DLC" : "Patch"
+            };
+            if (own == null)
+            {
+                var info = new TitleCleanerService().ClassifySupplementaryContent(Path.GetFileName(op.SourcePath));
+                (file.Version, file.ContentName, file.Serial) = (info.Version, info.ContentName, info.Serial);
+                file.TitleId = info.TitleId ?? SwitchPackage.Read(op.TargetPath).TitleIds.FirstOrDefault();
+            }
+            else
+            {
+                // A row left from a file that was there before
+                var stale = (await _gameRepository.GetGameFilesAsync(game.Id)).Where(f => f.RelativePath == stored && f.Id != own.Id).Select(f => f.Id).ToList();
+                if (stale.Count > 0) await _gameRepository.RemoveGameFilesAsync(stale);
+                if (!await _gameRepository.UpdateGameFilePathAsync(own.Id, stored)) throw new InvalidOperationException("The file's row is gone.");
+            }
+
+            try
+            {
+                await _gameRepository.UpsertGameFilesAsync(game.Id, new List<GameFile> { file });
+            }
+            catch
+            {
+                if (own != null) await _gameRepository.UpdateGameFilePathAsync(own.Id, own.RelativePath);
+                throw;
+            }
+
+            var others = linked.Where(r => r != own).Select(r => r.Id).ToList();
+            try { if (others.Count > 0) await _gameRepository.RemoveGameFilesAsync(others); }
+            catch (Exception ex) { _logger.Warn($"[Resort] {op.SourcePath} moved, but other games still list it until the next scan: {ex.Message}"); }
+        }
+
+        // A rename, which never replaces a target. To another volume it is a copy under another name that only a whole file
+        // gets its own from, and the source goes last.
+        private void MoveToFolder(string source, string target)
+        {
+            try
+            {
+                RenameDirectory(source, target);
+                return;
+            }
+            catch (IOException ex) when (TrashService.IsCrossDevice(ex, source, target)) { }
+
+            if (!new FileMoverService().ImportFile(source, target, out var reason)) throw new IOException(reason);
+            try { File.Delete(source); }
+            catch when (File.Exists(source))
+            {
+                File.Delete(target);
+                throw;
+            }
+        }
+
+        // The folders a move emptied, up to the update folder in the platform folder. One that still holds anything stays.
+        private static void RemoveEmptied(string moved, IReadOnlyList<string> roots)
+        {
+            var root = MediaScannerService.RootOf(moved, roots);
+            try
+            {
+                for (var dir = Path.GetDirectoryName(moved)!; Path.GetRelativePath(root, dir).Split(Path.DirectorySeparatorChar).Length >= 2
+                    && !Directory.EnumerateFileSystemEntries(dir).Any(); dir = Path.GetDirectoryName(dir)!)
+                    Directory.Delete(dir);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         // For the entries whose main file lies in the folder or below it, or is a playlist or cue in a folder above
@@ -1154,12 +1413,13 @@ namespace RetroArr.Core.Games
 
             try
             {
-                // What no game is or lies in, and that is no media, metadata, update or empty folder (images/, gamelist.xml)
+                // What no game is or lies in, and that is no media, metadata, update or empty folder (images/, gamelist.xml), nor
+                // one with updates only: the import makes it for a game that is a single file beside it
                 var loose = Directory.GetDirectories(platformDir).Select(e => (Path: e, IsFolder: true))
                     .Concat(Directory.GetFiles(platformDir).Select(e => (Path: e, IsFolder: false)))
                     .Where(e => (bios ? !e.IsFolder && MediaScannerService.IsBios(e.Path) : !MediaScannerService.IsNoGame(e.Path, e.IsFolder, platform))
                         && EntryIn(places, e.Path, null) == null
-                        && (!e.IsFolder || Directory.EnumerateFiles(e.Path, "*", new EnumerationOptions { RecurseSubdirectories = true }).Any()))
+                        && (!e.IsFolder || Directory.EnumerateFiles(e.Path, "*", new EnumerationOptions { RecurseSubdirectories = true }).Any(f => !MediaScannerService.InSupplementaryFolder(f, e.Path))))
                     .ToList();
                 if (loose.Count == 0) return;
                 if (moving != null && EntryIn(places, dir, g => moving.Contains(g.Id) || !(File.Exists(g.Path) || Directory.Exists(g.Path))) != null) return;

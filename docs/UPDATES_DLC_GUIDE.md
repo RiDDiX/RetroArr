@@ -502,6 +502,16 @@ Within a game's own folder, these subfolder names also trigger classification:
 - `Patches/`, `Updates/` → files classified as Patch
 - `DLC/`, `DLCs/` → files classified as DLC
 
+### Moving them into the game folders (Switch, Switch 2)
+
+**Resort / Rename** lists every `.nsp`, `.nsz`, `.xci`, `.xcz` and `.nup` in such a folder beside the games, also in its subfolders, and proposes to move it to `Patches/` or `DLC/` in the folder of its game. That is where an import puts updates and DLC. Nothing moves until you apply it, and a file that is already there is never replaced.
+
+The game is found by, in this order: the title ID (in file names, or from the ticket in the header of an `.nsp`/`.nsz`), the name of the subfolder, the title in the file name, and the initials of the title (`aot2` for "Attack on Titan 2"). Each entry says which one it was. When nothing tells the type, several games fit equally well, or the subfolder and the file name different games, the file is only listed. So are `.xci`/`.xcz` images and packages that may hold the game itself.
+
+A match by initials or by a title that is only alike is uncertain: **Select All** and **Apply All** leave it out, tick it yourself if it is right.
+
+Other platforms are left out: their packages often come as sets (`.pkg` with `.rap`) that must stay together.
+
 ---
 
 ## Metadata Providers
